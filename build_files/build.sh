@@ -193,7 +193,9 @@ mkdir -p /etc/niri
 ln -sf /usr/share/aculos/niri/config.kdl /etc/niri/config.kdl
 
 ### Browser extensions, installed automatically (the user can disable them, not remove them): Pywalfox (colors of
-# the Noctalia themes, Noctalia acts as its host) and Bitwarden (password manager, for Vaultwarden). Not in Tor and
+# the Noctalia themes, Noctalia acts as its host), Bitwarden (password manager, for Vaultwarden), uBlock Origin,
+# Dark Reader, DuckDuckGo Privacy Essentials, Floccus (bookmarks synced with a Nextcloud) and Zotero Connector
+# (signed by Mozilla, downloaded from zotero.org: it is not on addons.mozilla.org). All open source. Not in Tor and
 # Mullvad Browser. Firefox reads /etc/firefox/policies; for LibreWolf the entries are added to its policies,
 # leaving the others alone.
 python3 -I - <<'PY'
@@ -203,12 +205,20 @@ extensions = {
     "pywalfox@frewacom.org": {"installation_mode": "normal_installed", "install_url": amo.format("pywalfox")},
     "{446900e4-71c2-419f-a6a7-df9c091e268b}": {"installation_mode": "normal_installed",
                                                "install_url": amo.format("bitwarden-password-manager")},
+    "uBlock0@raymondhill.net": {"installation_mode": "normal_installed", "install_url": amo.format("ublock-origin")},
+    "addon@darkreader.org": {"installation_mode": "normal_installed", "install_url": amo.format("darkreader")},
+    "jid1-ZAdIEUB7XOzOJw@jetpack": {"installation_mode": "normal_installed",
+                                    "install_url": amo.format("duckduckgo-for-firefox")},
+    "floccus@handmadeideas.org": {"installation_mode": "normal_installed", "install_url": amo.format("floccus")},
+    "zotero@chnm.gmu.edu": {"installation_mode": "normal_installed",
+                            "install_url": "https://www.zotero.org/download/connector/dl?browser=firefox"},
 }
 os.makedirs("/etc/firefox/policies", exist_ok=True)
 json.dump({"policies": {"ExtensionSettings": extensions}}, open("/etc/firefox/policies/policies.json", "w"), indent=2)
 p = "/usr/share/librewolf/distribution/policies.json"
 d = json.load(open(p))
-d["policies"].setdefault("ExtensionSettings", {}).update(extensions)
+for guid, setting in extensions.items():   # LibreWolf's own entries (uBlock Origin, forced) stay as they are
+    d["policies"].setdefault("ExtensionSettings", {}).setdefault(guid, setting)
 json.dump(d, open(p, "w"), indent=2)
 os.makedirs("/etc/chromium/policies/managed", exist_ok=True)
 json.dump({"ExtensionSettings": {"nngceckbapebfimnlniiiahkandclblb": {   # Bitwarden from the Chrome Web Store
@@ -218,6 +228,8 @@ PY
 grep -q pywalfox /etc/firefox/policies/policies.json
 grep -q pywalfox /usr/share/librewolf/distribution/policies.json
 grep -q uBlock0 /usr/share/librewolf/distribution/policies.json
+grep -q floccus /etc/firefox/policies/policies.json
+grep -q floccus /usr/share/librewolf/distribution/policies.json
 
 ### Chromium: new profiles use the GTK theme, so they follow the colors of the Noctalia themes (which color GTK).
 # The initial preferences are a file of the chromium package: only the key is added, the rest stays as Fedora's.
