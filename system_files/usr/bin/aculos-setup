@@ -9,7 +9,8 @@
 #   6. what is left to do by hand.
 # Nothing personal is built in: addresses are asked once and kept in ~/.local/state/aculos/setup.env.
 #
-# At login it also gives a new account the default theme (squared, see aculos theme), or at least a stock wallpaper.
+# At login it also gives a new account Noctalia's polkit agent and the default theme (squared, see aculos theme), or
+# at least a stock wallpaper.
 #
 # Usage: aculos-setup             run the setup
 #        aculos-setup --welcome   at login: open it in a terminal, unless already done or declined
@@ -27,8 +28,11 @@ default_look() {   # a fresh account has no theme: apply the default one; if tha
         current=$(noctalia msg wallpaper-get 2>/dev/null) && break
         sleep 0.5
     done
-    if [ ! -e "$state/theme" ] && command -v aculos-theme >/dev/null; then
-        aculos-theme --default squared >/dev/null 2>&1 && return 0
+    if [ ! -e "$state/theme" ]; then
+        # Noctalia's polkit agent is off by default: without it nothing asks for the password, and polkit refuses
+        # in silence (fingerprint enrolment, mounts, network)
+        noctalia msg config-set shell.polkit_agent true >/dev/null 2>&1
+        command -v aculos-theme >/dev/null && aculos-theme --default squared >/dev/null 2>&1 && return 0
     fi
     current=$(tail -n 1 <<<"$current")
     [ -n "$current" ] && [ -f "$current" ] && return 0

@@ -24,7 +24,8 @@ dnf5 -y install \
 dnf5 -y remove alacritty fuzzel swaylock waybar
 
 # Phase 3: laptop. tuned-ppd instead of power-profiles-daemon (same D-Bus interface, which Noctalia uses);
-# intel-lpmd and thermald are already in the base.
+# intel-lpmd and thermald are already in the base. thermald is switched off below: it does not support Raptor Lake
+# (13th-gen Intel) and exits at every boot ("Unsupported cpu model", seen on real hardware).
 dnf5 -y swap power-profiles-daemon tuned-ppd
 dnf5 -y install \
     fprintd \
@@ -241,6 +242,7 @@ systemctl enable tuned.service tuned-ppd.service
 systemctl enable aculos-fingerprint-lid.service
 systemctl enable aculos-flathub.service
 systemctl enable aculos-snapper-home.service snapper-timeline.timer snapper-cleanup.timer
+systemctl disable thermald.service
 # User services: they start only if the user has their configuration in ~/.config/aculos (see the units)
 systemctl --global enable syncthing.service aculos-ntfy.service aculos-receive.service kanshi.service
 systemctl --global enable aculos-update-notify.service aculos-update-notify.path

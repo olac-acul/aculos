@@ -4,7 +4,12 @@
 With the lid closed the reader cannot be used: once it is disconnected (authorized=0 on the USB device) fprintd no
 longer sees it, and sudo, polkit and the lock screen go straight to the password instead of waiting for a finger.
 Readers are recognized from libfprint's list of USB devices (its hwdb), the lid from the "Lid Switch" input
-device. Without a lid the program exits without doing anything; it looks for readers at every opening and closing,
+device.
+The reader is disconnected only after the lid has stayed closed for a few seconds (DELAY): closing the lid usually
+suspends the machine at once, and a reader disconnected before the suspension comes back only a moment after the
+resume, when Noctalia's lock screen has already looked for it and fallen back to the password. The monotonic
+clock stops during the suspension, so the wait is not used up while asleep.
+Without a lid the program exits without doing anything; it looks for readers at every opening and closing,
 so it also works for a reader that appears after boot.
 
 Usage: fingerprint-lid           service (aculos-fingerprint-lid.service)
@@ -14,13 +19,16 @@ import fcntl
 import glob
 import os
 import re
+import select
 import signal
 import struct
 import sys
+import time
 
 EV_SW, SW_LID = 0x05, 0x00
 EVENT = struct.Struct("llHHi")  # struct input_event (64 bit)
 EVIOCGSW = (2 << 30) | (8 << 16) | (ord("E") << 8) | 0x1B  # switch states, 8-byte buffer
+DELAY = 5.0  # seconds the lid must stay closed before the reader is disconnected
 
 
 def reader_ids():
@@ -99,12 +107,23 @@ def main():
     signal.signal(signal.SIGTERM, leave)
     signal.signal(signal.SIGINT, leave)
     set_readers(ids, not closed)
+    deadline = None  # when the reader gets disconnected, while the lid is closed
     while True:
+        timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+        ready, _, _ = select.select([fd], [], [], timeout)
+        if not ready:
+            set_readers(ids, False)
+            deadline = None
+            continue
         data = os.read(fd, EVENT.size * 64)
         for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, ev_type, code, value = EVENT.unpack_from(data, i)
             if ev_type == EV_SW and code == SW_LID:
-                set_readers(ids, value == 0)
+                if value:  # closed: disconnect later, unless the lid opens (or the machine sleeps) first
+                    deadline = time.monotonic() + DELAY
+                else:      # opened: cancel a pending disconnection and make sure the reader is there
+                    deadline = None
+                    set_readers(ids, True)
 
 
 if __name__ == "__main__":
