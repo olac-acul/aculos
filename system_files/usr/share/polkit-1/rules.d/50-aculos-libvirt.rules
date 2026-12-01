@@ -1,0 +1,7 @@
+// Admins (wheel) manage the system libvirt (qemu:///system) without a password, also from SSH sessions, as members
+// of the libvirt group would. Fedora's own rule (50-libvirt.rules) covers the libvirt group only.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.libvirt.unix.manage" && subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

@@ -58,6 +58,12 @@ dnf5 -y install \
 # written by aculos-display), wl-mirror mirrors one display onto another, wlr-randr is for diagnostics.
 dnf5 -y install kanshi wl-mirror wlr-randr
 
+# Test VMs: libvirt with QEMU/KVM, to try new images, installs and first boots without touching the running system.
+# The modular daemons start on demand from their sockets; the "default" NAT network (virbr0) comes with
+# libvirt-daemon-config-network. Admins (wheel) manage qemu:///system without a password, also over SSH (polkit rule
+# in /usr/share/polkit-1/rules.d); the 49-aculos-vm-net dispatcher keeps VM traffic off the Tailscale routes.
+dnf5 -y install qemu-kvm libvirt-daemon-kvm libvirt-daemon-config-network virt-install virt-viewer virt-manager
+
 # Phase 5: for the alternative desktop themes: the Terminus bitmap-style font in TrueType (family "Terminus (TTF)")
 # and the Papirus icons (the colored folders are derived by the themes command, for the user)
 dnf5 -y install ax86-terminus-ttf-fonts papirus-icon-theme papirus-icon-theme-dark
@@ -255,6 +261,7 @@ systemctl enable aculos-fingerprint-lid.service
 systemctl enable aculos-flathub.service
 systemctl enable aculos-snapper-home.service snapper-timeline.timer snapper-cleanup.timer
 systemctl disable thermald.service
+systemctl enable virtqemud.socket virtnetworkd.socket virtstoraged.socket virtnodedevd.socket virtproxyd.socket
 # User services: they start only if the user has their configuration in ~/.config/aculos (see the units)
 systemctl --global enable syncthing.service aculos-ntfy.service aculos-receive.service kanshi.service
 systemctl --global enable aculos-update-notify.service aculos-update-notify.path
