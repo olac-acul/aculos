@@ -63,6 +63,15 @@ dnf5 -y install kanshi wl-mirror wlr-randr
 # libvirt-daemon-config-network. Admins (wheel) manage qemu:///system without a password, also over SSH (polkit rule
 # in /usr/share/polkit-1/rules.d); the 49-aculos-vm-net dispatcher keeps VM traffic off the Tailscale routes.
 dnf5 -y install qemu-kvm libvirt-daemon-kvm libvirt-daemon-config-network virt-install virt-viewer virt-manager
+# The packages' folders in /var (images, dnsmasq, network, logs, swtpm...) are not created on an image update, and
+# the ones that appear get the generic SELinux label: libvirt then cannot start a network ("cannot create directory
+# /var/lib/libvirt/dnsmasq: Permission denied", seen in the VM). systemd-tmpfiles creates them at every boot with
+# the packages' own mode and owner ("d") and restores their label ("z"); the list is read from the RPM database.
+rpm -qa --qf '[%{FILEMODES:octal} %{FILEUSERNAME} %{FILEGROUPNAME} %{FILENAMES}\n]' \
+    | awk '$1 ~ /^40/ && $4 ~ "^/var/(lib|cache|log)/(libvirt|swtpm)" {
+        m = substr($1, length($1) - 3); print "d " $4 " " m " " $2 " " $3 " -"; print "z " $4 " " m " " $2 " " $3 " -" }' \
+    | sort -u -k2,2 -k1,1 > /usr/lib/tmpfiles.d/aculos-libvirt-var.conf
+[ -s /usr/lib/tmpfiles.d/aculos-libvirt-var.conf ] || { echo "no libvirt folders found in /var" >&2; exit 1; }
 
 # Phase 5: for the alternative desktop themes: the Terminus bitmap-style font in TrueType (family "Terminus (TTF)")
 # and the Papirus icons (the colored folders are derived by the themes command, for the user)
