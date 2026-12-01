@@ -1,10 +1,8 @@
 #!/bin/sh
-# VM network: traffic to the libvirt networks (virbr*, by default 192.168.122.0/24) always stays on this machine,
-# even with Tailscale up. If a tailnet node advertises the same subnet, Tailscale (with --accept-routes) would send it
-# into the VPN (table 52, rule 5270) and the VMs would be unreachable: this ip rule (priority 5190) comes first and
-# uses the main table. NetworkManager runs this on every network change; the default subnet is covered even before
-# libvirt brings virbr0 up.
-nets=$( { echo 192.168.122.0/24; ip -4 route show table main proto kernel | sed -n 's/^\([0-9./]*\) dev virbr.*/\1/p'; } | sort -u)
-for net in $nets; do
+# VM network: traffic to the libvirt networks (the subnets of the virbr* bridges) always stays on this machine, even
+# with Tailscale up. If a tailnet node advertises the same subnet, Tailscale (with --accept-routes) would send it into
+# the VPN (table 52, rule 5270) and the VMs would be unreachable: this ip rule (priority 5190) comes first and uses
+# the main table. NetworkManager runs this on every network change, including when libvirt brings a bridge up.
+ip -4 route show table main proto kernel | sed -n 's/^\([0-9./]*\) dev virbr.*/\1/p' | sort -u | while read -r net; do
   ip rule show | grep -q "to $net lookup main" || ip rule add to "$net" lookup main priority 5190
 done
