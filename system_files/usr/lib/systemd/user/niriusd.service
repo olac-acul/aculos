@@ -1,0 +1,12 @@
+[Unit]
+Description=nirius daemon: go to an app's window or open it, and the drop-down terminal (aculos dropdown)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/niriusd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -95,6 +95,10 @@ dnf5 -y install --enablerepo=terra \
     mise \
     codium
 
+# nirius (GPL-3.0-or-later), also from Terra: go to an app's window or open it, and the scratchpad of the drop-down
+# terminal (aculos dropdown); its daemon is niriusd.service
+dnf5 -y install --enablerepo=terra nirius
+
 ### LibreWolf from its official repo (installed but disabled, like Terra)
 curl -fsSL https://repo.librewolf.net/librewolf.repo -o /etc/yum.repos.d/librewolf.repo
 dnf5 config-manager setopt librewolf.enabled=0
@@ -278,6 +282,8 @@ systemctl --global enable syncthing.service aculos-ntfy.service aculos-receive.s
 systemctl --global enable aculos-update-notify.service aculos-update-notify.path
 # Wi-Fi login pages (aculos portal): a notification offers to sign in
 systemctl --global enable aculos-portal-watch.service
+# nirius daemon, for the keys that go to an app's window and for the drop-down terminal
+systemctl --global enable niriusd.service
 # After an update the graphical login must work, or the previous image comes back (/usr/libexec/aculos/boot-check)
 systemctl enable aculos-boot-check.service aculos-boot-check-staged.path
 # fwupd: the list of firmware updates from LVFS, kept fresh by its timer (aculos firmware, aculos doctor)
@@ -303,7 +309,7 @@ cat /usr/lib/os-release
 mkdir -p /usr/share/aculos
 rpm -q --qf '%{NAME} %{VERSION}-%{RELEASE}\n' \
     kernel noctalia-nightly noctalia-greeter niri greetd kitty tailscale fprintd tuned-ppd syncthing \
-    firefox chromium librewolf codium mark-flowy starship kanshi wl-mirror ax86-terminus-ttf-fonts papirus-icon-theme > /usr/share/aculos/versions.txt
+    firefox chromium librewolf codium mark-flowy starship nirius kanshi wl-mirror ax86-terminus-ttf-fonts papirus-icon-theme > /usr/share/aculos/versions.txt
 cat /usr/share/aculos/versions.txt
 
 ### Boot splash: the aculOs Plymouth theme (/usr/share/plymouth/themes/aculos), an animation written for Plymouth's

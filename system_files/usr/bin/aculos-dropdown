@@ -1,0 +1,113 @@
+#!/usr/bin/python3 -I
+"""aculos-dropdown: the drop-down terminal, a kitty on top of the windows that keeps its session (Mod+`).
+
+Usage:
+  aculos dropdown            show the drop-down terminal on this workspace, hide it if it has the focus,
+                             open it the first time
+  aculos dropdown --colors   write its colours again (run by Noctalia's "aculos-dropdown" template when the palette
+                             changes)
+
+Its background is the palette's tertiary colour, made dark (light in light mode), so it stands out from the other
+terminals and follows the wallpaper; a theme can fix it with [dropdown] in theme.toml (blue-dos: black, like the
+DOS prompt), written by aculos theme to ~/.config/kitty/dropdown-theme.conf.
+Hiding goes through nirius (niriusd.service): the window waits on the bottom workspace, floating, with its session.
+Size and place come from niri's window rule for app-id "aculos-dropdown".
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+APP = "aculos-dropdown"
+MATCH = f"^{APP}$"
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "aculos")
+TEMPLATE_OUT = os.path.join(CACHE, "kitty-dropdown.in")   # written by Noctalia from kitty-dropdown.in.tmpl
+COLORS = os.path.join(CACHE, "kitty-dropdown.conf")
+KITTY_CONF = os.path.join(CONFIG, "kitty", "kitty.conf")
+THEME_CONF = os.path.join(CONFIG, "kitty", "dropdown-theme.conf")   # written by aculos theme
+
+
+def run(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def colors():
+    """kitty-dropdown.in has "mode dark|light" and one "dark ..." / "light ..." line per setting: keep the lines of the
+    current mode, then the theme's own settings."""
+    lines = []
+    try:
+        with open(TEMPLATE_OUT) as f:
+            entries = [line.split(" ", 1) for line in f.read().splitlines() if " " in line]
+        mode = next((value for key, value in entries if key == "mode"), "dark")
+        lines = [value for key, value in entries if key == mode]
+    except OSError:
+        pass
+    lines.append("background_opacity 0.95")   # above other windows: the text behind must not show through
+    if os.path.exists(THEME_CONF):
+        lines.append(f"include {THEME_CONF}")
+    os.makedirs(CACHE, exist_ok=True)
+    with open(COLORS + ".tmp", "w") as f:
+        f.write("# Written by aculos dropdown --colors: colours of the drop-down terminal.\n" + "\n".join(lines) + "\n")
+    os.replace(COLORS + ".tmp", COLORS)
+    run("pkill", "-USR1", "-f", f"kitty --class {APP}")   # the running one reloads its configuration
+
+
+def windows():
+    r = run("niri", "msg", "--json", "windows")
+    try:
+        return [w for w in json.loads(r.stdout) if w.get("app_id") == APP] if r and r.returncode == 0 else []
+    except ValueError:
+        return []
+
+
+def open_terminal():
+    if not os.path.exists(COLORS):
+        colors()
+    config = [KITTY_CONF] if os.path.exists(KITTY_CONF) else []
+    args = ["kitty", "--class", APP] + [a for c in config + [COLORS] for a in ("-c", c)]
+    subprocess.Popen(args, cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(50):   # up to 5 s for the window
+        if windows():
+            break
+        time.sleep(0.1)
+    # On the scratchpad without moving it: it stays in view, and the next press hides it
+    run("nirius", "scratchpad-toggle", "--app-id", MATCH, "--no-move")
+
+
+def toggle():
+    found = windows()
+    if not found:
+        open_terminal()
+        return
+    nirius = run("nirius", "list-scratchpad") if shutil.which("nirius") else None
+    if nirius is None or nirius.returncode != 0:   # no niriusd: just go to the window
+        run("niri", "msg", "action", "focus-window", "--id", str(found[0]["id"]))
+        return
+    if APP not in nirius.stdout:   # niriusd restarted and forgot it: on the scratchpad again, where it is
+        run("nirius", "scratchpad-toggle", "--app-id", MATCH, "--no-move")
+    # Focused: back to the scratchpad. Otherwise (hidden, or shown behind another window): here, with the focus
+    run("nirius", "scratchpad-show", "--app-id", MATCH)
+
+
+def main():
+    args = sys.argv[1:]
+    if args in (["-h"], ["--help"]):
+        print(__doc__.strip())
+    elif args == ["--colors"]:
+        colors()
+    elif not args:
+        toggle()
+    else:
+        print("Usage: aculos dropdown [--colors]", file=sys.stderr)
+        sys.exit(2)
+
+
+main()

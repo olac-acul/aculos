@@ -55,3 +55,7 @@ font_family = "Terminus (TTF)"
 font_size = "13.0"
 cursor_shape = "block"
 window_padding_width = "6"
+
+# The drop-down terminal (aculos dropdown) on black, like the DOS prompt out of a blue program
+[dropdown]
+background = "#000000"

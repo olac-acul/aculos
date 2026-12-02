@@ -21,7 +21,8 @@ to change one file of a shipped theme put just that file in your folder. A wallp
 theme's wallpaper.
 
 A theme folder holds:
-  theme.toml  description, wallpaper, Noctalia palette, icons, GTK font, prompt colour, Noctalia and kitty settings.
+  theme.toml  description, wallpaper, Noctalia palette, icons, GTK font, prompt colour, Noctalia and kitty settings,
+              kitty settings of the drop-down terminal ([dropdown], e.g. background = "#000000")
               Icons: [icons] theme = "<name>" (fixed), or dark_wallpaper/light_wallpaper = "<name>" to pick them
               from the wallpaper's mean brightness; folders = "<colour>" for coloured Papirus folders
   wallpaper.* (optional) the theme's wallpaper
@@ -60,6 +61,7 @@ NOCTALIA_WALLPAPER = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.jo
 NIRI_THEME = os.path.join(CONFIG, "niri", "cfg", "theme.kdl")
 KITTY_CONF = os.path.join(CONFIG, "kitty", "kitty.conf")
 KITTY_THEME = os.path.join(CONFIG, "kitty", "theme.conf")
+DROPDOWN_THEME = os.path.join(CONFIG, "kitty", "dropdown-theme.conf")
 STARSHIP = os.path.join(CONFIG, "starship.toml")
 STARSHIP_THEME = os.path.join(CONFIG, "starship", "theme.toml")   # STARSHIP_CONFIG in .zshrc
 PALETTES = os.path.join(CONFIG, "noctalia", "palettes")
@@ -160,6 +162,18 @@ def apply_kitty(settings):
         with open(KITTY_CONF, "a") as f:
             f.write("include theme.conf\n")
     subprocess.run(["pkill", "-USR1", "-x", "kitty"], capture_output=True)
+
+
+def apply_dropdown(settings):
+    """kitty settings of the drop-down terminal ([dropdown] in theme.toml, e.g. a fixed background): without them its
+    colours come from the palette (aculos dropdown)."""
+    os.makedirs(os.path.dirname(DROPDOWN_THEME), exist_ok=True)
+    with open(DROPDOWN_THEME, "w") as f:
+        f.write("# Written by aculos theme: settings of the drop-down terminal from the active theme ([dropdown]).\n")
+        for key, value in settings.items():
+            f.write(f"{key} {value}\n")
+    if shutil.which("aculos-dropdown"):
+        subprocess.run(["aculos-dropdown", "--colors"], capture_output=True, check=False)
 
 
 def add_import(css):
@@ -386,6 +400,7 @@ def apply(name, greeter=True, reset_wallpaper=False):
     noctalia("templates-apply")
     apply_wallpaper(name, theme, name != previous or reset_wallpaper)
     apply_kitty(theme.get("kitty", {}))
+    apply_dropdown(theme.get("dropdown", {}))
     # The text size (aculos text-size) multiplies the theme's terminal size: compute it again for the new theme
     if shutil.which("aculos-text-size") and os.path.exists(os.path.join(CONFIG, "aculos", "text-size")):
         subprocess.run(["aculos-text-size", "--apply"], stdout=subprocess.DEVNULL, check=False)
