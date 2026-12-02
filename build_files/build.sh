@@ -326,6 +326,12 @@ grep 'plymouth/themes/aculos/aculos.script' /tmp/initramfs.list
 grep 'plymouth/script.so' /tmp/initramfs.list
 rm /tmp/initramfs.list
 
+### SELinux policy rebuilt the way ostree rebuilds it at every deployment ("semodule -N --refresh"), last, after
+### every package and semanage change. bootc allows a soft reboot (bootc upgrade --apply --soft-reboot=auto) only if
+### the policy of the new image equals the running one, and the running one is ostree's rebuild: the policy built by
+### the packages had different bytes, so soft reboots were always refused.
+semodule -N --refresh
+
 ### Cleanup: no leftovers in /run and /var (bootc container lint)
 # /var/lib/noctalia-greeter is filled by the package's %post during the build: empty it, so that
 # aculos-greeter-setup.service prepares it at first boot, on the real system.
