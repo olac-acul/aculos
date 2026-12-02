@@ -1,0 +1,24 @@
+#!/bin/sh
+# update-power-ok: may an automatic update run now? Yes (exit 0) on mains power, on battery at 20% or more, or
+# without a battery; no (exit 1, with the reason in the journal) on a low battery, so that a download and a
+# deployment do not drain it. Used as ExecCondition by rpm-ostreed-automatic and flatpak-system-update (the base
+# image already skips them on metered networks); the timer tries again the next day.
+# ACULOS_POWER_SUPPLY: another folder in place of /sys/class/power_supply, for tests.
+min=20
+root=${ACULOS_POWER_SUPPLY:-/sys/class/power_supply}
+low=""
+for ps in "$root"/*; do
+    [ -r "$ps/type" ] || continue
+    case "$(cat "$ps/type")" in
+        Mains | USB)
+            [ "$(cat "$ps/online" 2>/dev/null)" = 1 ] && exit 0 ;;
+        Battery)
+            [ "$(cat "$ps/scope" 2>/dev/null)" = Device ] && continue   # a mouse or a headset, not the laptop
+            capacity=$(cat "$ps/capacity" 2>/dev/null) || continue
+            [ "$capacity" -ge "$min" ] 2>/dev/null && exit 0
+            low="${ps##*/} at $capacity%" ;;
+    esac
+done
+[ -z "$low" ] && exit 0
+echo "update skipped: on battery, $low (under $min%, not charging)" >&2
+exit 1

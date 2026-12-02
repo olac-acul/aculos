@@ -280,6 +280,8 @@ systemctl --global enable aculos-update-notify.service aculos-update-notify.path
 systemctl --global enable aculos-portal-watch.service
 # After an update the graphical login must work, or the previous image comes back (/usr/libexec/aculos/boot-check)
 systemctl enable aculos-boot-check.service aculos-boot-check-staged.path
+# fwupd: the list of firmware updates from LVFS, kept fresh by its timer (aculos firmware, aculos doctor)
+systemctl enable fwupd-refresh.timer
 # GRUB's "boot succeeded" user timer is not needed here and fails at every session: bootupd's static configuration
 # does not use boot_success, and /boot is mounted read-only (seen in the VM on Nov 23).
 systemctl --global disable grub-boot-success.timer

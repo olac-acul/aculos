@@ -1,5 +1,5 @@
 {
-  "_comment": "The aculOs commands, shown by the aculOs panel (Mod+Space; Mod+? opens it on the keys), by /aculos in the launcher and by 'aculos commands'. ~/.config/aculos/commands.json adds the user's own groups, or entries to these groups (same id). action: terminal (default: opens in the terminal), hold (terminal kept open until Enter, to read the output), notify (runs quietly, the output in a notification), spawn (starts a program), copy (copies 'copy', or the command, to paste and complete), panel (opens the Noctalia panel named by the command). plugin: shown only when that Noctalia plugin is enabled. The themes and the keys are added by 'aculos commands'.",
+  "_comment": "The aculOs commands, browsed in the aculOs panel (Mod+?), searched in the launcher (Mod+Space, also /aculos) and printed by 'aculos commands'. ~/.config/aculos/commands.json adds the user's own groups, or entries to these groups (same id). action: terminal (default: opens in the terminal), hold (terminal kept open until Enter, to read the output), notify (runs quietly, the output in a notification), spawn (starts a program), copy (copies 'copy', or the command, to paste and complete), panel (opens the Noctalia panel named by the command). plugin: shown only when that Noctalia plugin is enabled. The themes and the keys are added by 'aculos commands'.",
   "groups": [
     {
       "id": "system",
@@ -9,6 +9,10 @@
         { "title": "Update now", "command": "aculos update", "action": "hold" },
         { "title": "Update status", "command": "aculos update status", "action": "notify" },
         { "title": "What the waiting update changes", "command": "aculos update changes", "action": "hold" },
+        { "title": "Health check", "command": "aculos doctor", "action": "hold" },
+        { "title": "Send a health report", "command": "aculos report", "action": "hold" },
+        { "title": "Firmware updates", "command": "aculos firmware", "action": "hold" },
+        { "title": "Install firmware updates", "command": "aculos firmware update", "action": "hold" },
         { "title": "Charge and thresholds", "command": "aculos battery", "action": "notify" },
         { "title": "Charge to 100% once", "command": "aculos battery full", "action": "notify" },
         { "title": "Battery back to 80-85%", "command": "aculos battery normal", "action": "notify" },

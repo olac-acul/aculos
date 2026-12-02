@@ -1,0 +1,4 @@
+#!/bin/sh
+# aculos-report: a health report of this machine in a file, sent to your device (aculos doctor --report).
+# Usage: aculos report [<device>]   without a device: the one in ~/.config/aculos/report-to, else only the file
+exec aculos-doctor --report "$@"

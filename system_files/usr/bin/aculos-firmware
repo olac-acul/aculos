@@ -1,0 +1,69 @@
+#!/bin/bash
+# aculos-firmware: firmware updates of this laptop and its devices (BIOS, embedded controller, Thunderbolt, dock...),
+# from the vendors through LVFS with fwupd.
+# Usage: aculos firmware           the devices fwupd can update, their versions, and the updates available
+#        aculos firmware update    download and install the updates (asks the password; most of them are installed
+#                                  at the next reboot, which fwupd offers at the end)
+# The list of updates is refreshed by fwupd-refresh.timer, and here first if it is older than a day. Plug the charger
+# in before updating the BIOS: fwupd refuses on battery.
+set -uo pipefail
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then B=$'\e[1m' D=$'\e[2m' G=$'\e[32m' Y=$'\e[33m' N=$'\e[0m'; else B="" D="" G="" Y="" N=""; fi
+
+case "${1:-}" in -h | --help) ;; *) command -v fwupdmgr >/dev/null || { echo "aculos firmware: fwupd is not installed" >&2; exit 1; } ;; esac
+
+refresh() {   # the list of updates from LVFS, when older than a day (fwupdmgr skips it otherwise)
+    fwupdmgr refresh --no-unreported-check >/dev/null 2>&1 || true
+}
+
+devices() {   # "name|version|vendor" of the devices with firmware fwupd knows
+    fwupdmgr get-devices --json 2>/dev/null | python3 -Ic '
+import json, sys
+for d in json.load(sys.stdin).get("Devices", []):
+    flags = d.get("Flags", [])
+    if "updatable" in flags or "updatable-hidden" in flags:
+        print("|".join([d.get("Name", "?"), d.get("Version", "?"), d.get("Vendor", "")]))' 2>/dev/null
+}
+
+updates() {   # "device|current|new|summary" of the updates available
+    fwupdmgr get-updates --json --no-unreported-check 2>/dev/null | python3 -Ic '
+import json, sys
+for d in json.load(sys.stdin).get("Devices", []):
+    for r in d.get("Releases", [])[:1]:
+        print("|".join([d.get("Name", "?"), d.get("Version", "?"), r.get("Version", "?"), r.get("Summary", "")]))' 2>/dev/null
+}
+
+status() {
+    refresh
+    local list
+    list=$(devices)
+    printf '%sDevices with firmware updates through LVFS%s\n' "$B" "$N"
+    if [ -z "$list" ]; then
+        echo "  none found (fwupd does not know this hardware, or it runs in a virtual machine)"
+    else
+        while IFS='|' read -r name version vendor; do
+            printf '  %-40s %s%s%s %s%s%s\n' "$name" "$B" "$version" "$N" "$D" "$vendor" "$N"
+        done <<<"$list"
+    fi
+    echo
+    list=$(updates)
+    if [ -z "$list" ]; then
+        printf '%sNo firmware updates%s\n' "$G" "$N"
+        return 0
+    fi
+    printf '%sFirmware updates available%s\n' "$Y" "$N"
+    while IFS='|' read -r name current new summary; do
+        printf '  %-40s %s → %s%s%s  %s%s%s\n' "$name" "$current" "$B" "$new" "$N" "$D" "$summary" "$N"
+    done <<<"$list"
+    echo
+    echo "Install them with: aculos firmware update"
+}
+
+case "${1:-}" in
+    "") status ;;
+    update)
+        refresh
+        exec fwupdmgr update --no-unreported-check ;;
+    -h | --help) sed -n '4,8p' "$0" | sed 's/^# //' ;;
+    *) echo "Usage: aculos firmware [update]" >&2; exit 2 ;;
+esac

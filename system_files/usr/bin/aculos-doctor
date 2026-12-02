@@ -1,0 +1,300 @@
+#!/usr/bin/python3 -I
+"""aculos-doctor: a health check of this machine: image and updates, local changes to /etc, failed services, errors of
+this boot, disks, battery, firmware and VPN. Needs no password.
+
+Usage:
+  aculos doctor                  the check, on screen
+  aculos doctor --power          also the power draw over one minute, with powerstat (on battery)
+  aculos doctor --report [<device>]
+                                 a longer report in a file: the check, then the full lists (journal errors of this
+                                 boot and the previous one, rpm-ostree status, every difference in /etc); with a
+                                 device, or the one named in ~/.config/aculos/report-to, it is sent there with
+                                 aculos send. "aculos report" is the same.
+"""
+import datetime
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+STATE = "/var/lib/aculos/boot-check"
+REPORT_TO = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "aculos", "report-to")
+REPORT_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "aculos", "reports")
+# The same exclusions as "ujust check-local-overrides": files every machine changes (users, keys, host name, locale)
+ETC_EXCLUDE = ["passwd*", "group*", "subgid*", "subuid*", "machine-id", "adjtime", "fstab", "system-connections",
+               "shadow*", "gshadow*", "ssh_host*", "cmdline", "crypttab", "hostname", "localtime", "locale*", "*lock",
+               ".updated", "*LOCK", "vconsole*", "00-keyboard.conf", "grub", "system.control*", "cdi", "default.target",
+               # and files the system writes by itself: NVMe ids, the certificate bundles, rpm-ostree's stamps
+               "hostid", "hostnqn", "extracted", ".rpm-ostree-shadow-mode*"]
+
+
+def run(argv, timeout=30):
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, "", str(e)
+
+
+class Out:
+    """Collects the lines; a mark per line: ok, warn (something to look at) or info."""
+
+    def __init__(self, color):
+        self.lines, self.warnings = [], 0
+        self.c = {"ok": "\033[32m", "warn": "\033[33m", "head": "\033[1m", "dim": "\033[2m", "off": "\033[0m"} \
+            if color else dict.fromkeys(("ok", "warn", "head", "dim", "off"), "")
+
+    def head(self, text):
+        self.lines.append(f"\n{self.c['head']}{text}{self.c['off']}")
+
+    def ok(self, text):
+        self.lines.append(f"  {self.c['ok']}✓{self.c['off']} {text}")
+
+    def warn(self, text):
+        self.warnings += 1
+        self.lines.append(f"  {self.c['warn']}!{self.c['off']} {text}")
+
+    def info(self, text):
+        self.lines.append(f"    {self.c['dim']}{text}{self.c['off']}")
+
+    def text(self):
+        return "\n".join(self.lines)
+
+
+def image(out):
+    out.head("Image and updates")
+    code, stdout, _ = run(["rpm-ostree", "status", "--json"])
+    if code != 0:
+        out.warn("rpm-ostree status does not answer")
+        return
+    deps = json.loads(stdout).get("deployments", [])
+    booted = next((d for d in deps if d.get("booted")), {})
+    ref = booted.get("container-image-reference", "?").split(":", 1)[-1].removeprefix("docker://")
+    built = datetime.datetime.fromtimestamp(booted.get("timestamp", 0))
+    age = (datetime.datetime.now() - built).days
+    line = f"{ref}, {booted.get('version', '?')}, built {built:%Y-%m-%d}"
+    (out.ok if age <= 7 else out.warn)(line + ("" if age <= 7 else f": {age} days ago, are updates running?"))
+    staged = next((d for d in deps if d.get("staged")), None)
+    if staged:
+        out.ok(f"update ready for the next start: {staged.get('version', '?')} (aculos update changes)")
+    if os.path.exists(os.path.join(STATE, "rollback.json")):
+        try:
+            with open(os.path.join(STATE, "rollback.json")) as f:
+                rb = json.load(f)
+            out.warn(f"went back to the previous image on {rb.get('time', '?')}: {rb.get('reason', '')} "
+                     "(aculos update retry tries it again)")
+        except (OSError, ValueError):
+            out.warn("went back to the previous image (aculos update status)")
+    _, show, _ = run(["systemctl", "show", "rpm-ostreed-automatic.service", "-p", "Result",
+                      "-p", "ExecMainStartTimestamp", "-p", "ConditionResult", "-p", "ExecMainStatus"])
+    props = dict(line.split("=", 1) for line in show.splitlines() if "=" in line)
+    last = props.get("ExecMainStartTimestamp") or "never"
+    if props.get("Result") not in (None, "success"):
+        out.warn(f"automatic update failed (last run {last}): journalctl -u rpm-ostreed-automatic")
+    elif props.get("ConditionResult") == "no":
+        out.info(f"automatic update skipped last time (metered network or low battery); last run {last}")
+    else:
+        out.ok(f"automatic update: last run {last}")
+
+
+def etc_changes(out, full):
+    out.head("Local changes to /etc (compared with the image)")
+    args = ["diff", "-rq", "--no-dereference"] + [f"--exclude={e}" for e in ETC_EXCLUDE] + ["/usr/etc", "/etc"]
+    _, stdout, stderr = run(args, timeout=60)
+    changed = []
+    for line in stdout.splitlines():
+        m = re.match(r"^Files /usr/etc/(.+) and /etc/.+ differ$", line)
+        if m:
+            changed.append(f"changed  /etc/{m.group(1)}")
+            continue
+        m = re.match(r"^Only in (/usr)?(/etc[^:]*): (.+)$", line)
+        if m:
+            changed.append(f"{'removed' if m.group(1) else 'added  '}  {m.group(2).rstrip('/')}/{m.group(3)}")
+    unreadable = len([line for line in stderr.splitlines() if "Permission denied" in line])
+    if not changed:
+        out.ok("none")
+    else:
+        out.info(f"{len(changed)} files differ (they stay as they are across updates):")
+        for line in changed if full else changed[:12]:
+            out.info("  " + line)
+        if not full and len(changed) > 12:
+            out.info(f"  ... and {len(changed) - 12} more (aculos report lists them all)")
+    if unreadable:
+        out.info(f"{unreadable} files readable only by root were not compared")
+
+
+def services(out):
+    out.head("Services")
+    for scope, flag in (("system", []), ("user", ["--user"])):
+        _, stdout, _ = run(["systemctl", *flag, "--failed", "--plain", "--no-legend"])
+        failed = [line.split()[0] for line in stdout.splitlines() if line.strip()]
+        if failed:
+            out.warn(f"{scope}: failed {', '.join(failed)} (systemctl {' '.join(flag + ['status'])} <name>)")
+        else:
+            out.ok(f"{scope}: nothing failed")
+
+
+def journal(out, full, report):
+    out.head("Errors in the journal")
+    for boot, name in (("0", "this boot"), ("-1", "previous boot")):
+        code, stdout, _ = run(["journalctl", "-b", boot, "-p", "err", "-q", "--no-pager", "-o", "cat"], timeout=60)
+        if code != 0:
+            out.info(f"{name}: not available")
+            continue
+        lines = [line for line in stdout.splitlines() if line.strip()]
+        counts = {}
+        for line in lines:
+            counts[line] = counts.get(line, 0) + 1
+        if not lines:
+            out.ok(f"{name}: no errors")
+            continue
+        out.info(f"{name}: {len(lines)} errors, {len(counts)} different (journalctl -b {boot} -p err); the last ones:")
+        latest = list(dict.fromkeys(reversed(lines)))[: None if full else 5]
+        for line in reversed(latest):
+            n = counts[line]
+            out.info(f"  {f'{n}× ' if n > 1 else ''}{line[:150]}")
+        if full:
+            report.append((f"journalctl -b {boot} -p err", run(["journalctl", "-b", boot, "-p", "err", "--no-pager"],
+                                                                 timeout=60)[1]))
+
+
+def disks(out):
+    out.head("Disks")
+    seen = set()
+    for path in ("/sysroot", "/var", "/var/home", "/boot", "/boot/efi"):
+        try:
+            usage = shutil.disk_usage(path)
+            readonly = os.statvfs(path).f_flag & os.ST_RDONLY
+        except OSError:
+            continue
+        # the image itself is read-only and always full; btrfs subvolumes of one disk show up once
+        if (usage.total, usage.free) in seen or readonly or usage.total == 0:
+            continue
+        seen.add((usage.total, usage.free))
+        pct = 100 * usage.used / usage.total
+        free = f"{usage.free / 1e9:.0f} GB" if usage.free >= 1e9 else f"{usage.free / 1e6:.0f} MB"
+        text = f"{path}: {pct:.0f}% used, {free} free"
+        (out.ok if pct < 90 else out.warn)(text)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def battery(out, power):
+    bats = [p for p in glob.glob("/sys/class/power_supply/*")
+            if read(p + "/type") == "Battery" and read(p + "/scope") != "Device"]
+    if not bats:
+        return
+    out.head("Battery")
+    for p in bats:
+        name = os.path.basename(p)
+        cap, status = read(p + "/capacity"), read(p + "/status")
+        full = read(p + "/energy_full") or read(p + "/charge_full")
+        design = read(p + "/energy_full_design") or read(p + "/charge_full_design")
+        health = f", health {100 * int(full) / int(design):.0f}% of new" if full and design and int(design) else ""
+        cycles = read(p + "/cycle_count")
+        out.ok(f"{name}: {cap}%, {status}{health}" + (f", {cycles} cycles" if cycles and cycles != "0" else ""))
+        start, end = read(p + "/charge_control_start_threshold"), read(p + "/charge_control_end_threshold")
+        if end:
+            out.info(f"charges from {start}% to {end}% (aculos battery)")
+        watts = read(p + "/power_now")
+        if status == "Discharging" and watts:
+            out.info(f"drawing {int(watts) / 1e6:.1f} W right now")
+    if power:
+        out.info("power draw over one minute (powerstat), keep the machine idle...")
+        code, stdout, stderr = run(["powerstat", "-d", "0", "1", "60"], timeout=120)
+        summary = [line for line in stdout.splitlines() if line.startswith(("Average", "Summary", " Average"))]
+        for line in summary or (stderr or stdout).splitlines()[-3:]:
+            out.info("  " + line.strip())
+
+
+def firmware(out):
+    if not shutil.which("fwupdmgr"):
+        return
+    out.head("Firmware")
+    code, stdout, _ = run(["fwupdmgr", "get-updates", "--json", "--no-unreported-check"], timeout=60)
+    try:
+        devices = json.loads(stdout).get("Devices", []) if stdout.strip() else []
+    except ValueError:
+        devices = []
+    if devices:
+        out.warn(f"updates for {', '.join(d.get('Name', '?') for d in devices)} (aculos firmware)")
+    else:
+        out.ok("no updates (aculos firmware)")
+
+
+def vpn(out):
+    if not shutil.which("tailscale"):
+        return
+    out.head("VPN")
+    code, stdout, _ = run(["tailscale", "status", "--json"], timeout=10)
+    try:
+        st = json.loads(stdout)
+    except ValueError:
+        out.warn("tailscale does not answer")
+        return
+    state = st.get("BackendState")
+    if state == "Running":
+        exit_node = (st.get("ExitNodeStatus") or {}).get("TailscaleIPs") or []
+        out.ok("Tailscale connected" + (f", exit node {exit_node[0].split('/')[0]}" if exit_node else ""))
+    else:
+        out.warn(f"Tailscale: {state}")
+
+
+def report_file(out, extra):
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    path = os.path.join(REPORT_DIR, f"report-{os.uname().nodename}-{datetime.datetime.now():%Y%m%d-%H%M}.txt")
+    parts = [f"aculOs report, {datetime.datetime.now():%Y-%m-%d %H:%M}", out.text()]
+    parts.append("\n== rpm-ostree status -v\n" + run(["rpm-ostree", "status", "-v"])[1])
+    if os.path.exists("/usr/share/aculos/versions.txt"):
+        parts.append("== versions\n" + (read("/usr/share/aculos/versions.txt") or ""))
+    for title, text in extra:
+        parts.append(f"\n== {title}\n{text}")
+    with open(path, "w") as f:
+        f.write("\n".join(parts) + "\n")
+    return path
+
+
+def main(argv):
+    report = "--report" in argv
+    power = "--power" in argv
+    if "-h" in argv or "--help" in argv:
+        print(__doc__.split("\n", 2)[2].strip())
+        return 0
+    rest = [a for a in argv if not a.startswith("-")]
+    out = Out(color=sys.stdout.isatty() and not report and os.environ.get("NO_COLOR") is None)
+    extra = []
+    image(out)
+    etc_changes(out, full=report)
+    services(out)
+    journal(out, full=report, report=extra)
+    disks(out)
+    battery(out, power)
+    firmware(out)
+    vpn(out)
+    summary = "nothing to look at" if out.warnings == 0 else f"{out.warnings} things to look at (!)"
+    if not report:
+        print(out.text().lstrip("\n"))
+        print(f"\n{summary}")
+        return 0 if out.warnings == 0 else 1
+    path = report_file(out, extra)
+    print(f"Report written: {path} ({summary})")
+    device = rest[0] if rest else (read(REPORT_TO) or "").split("\n")[0].strip()
+    if device:
+        code, _, err = run(["aculos-send", device, path], timeout=120)
+        print(f"Sent to {device}" if code == 0 else f"Not sent to {device}: {err.strip() or 'aculos send failed'}")
+        return code
+    print(f"To send it: aculos send <device> {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -19,8 +19,11 @@ It is a personal project: choices follow one person's use and may change at any 
 - `aculos` command for everyday tasks; every command and keyboard shortcut in one list, shown in the aculOs
   panel (Mod+?), in the launcher (Mod+Space) and by `aculos commands`; `aculos theme` switches
   between three desktop themes (squared, rounded, blue-dos) across Noctalia, niri, kitty, GTK apps and Firefox
-- Safe daily updates: the notification lists what changes, and if the graphical login does not come up after an
-  update the previous image comes back by itself
+- Safe daily updates: not on a metered network or a low battery; the notification lists what changes, and if the
+  graphical login does not come up after an update the previous image comes back by itself
+- `aculos doctor`: a health check (image and updates, local changes to /etc, failed services, journal errors, disks,
+  battery); `aculos report` writes it to a file and sends it to one of your devices; `aculos firmware` for BIOS and
+  device firmware through LVFS
 - Screen tools (`aculos capture`): text by OCR, QR codes, colors, annotated screenshots; `aculos portal` signs in
   to Wi-Fi login pages even with a VPN exit node on; password manager, chats and notifications are hidden from
   screen sharing
