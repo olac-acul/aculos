@@ -10,7 +10,7 @@
 set -euo pipefail
 
 notify() {
-    notify-send --app-name=aculOs --icon=edit-paste -- "$@"
+    notify-send --app-name=aculOs --icon=/usr/share/icons/hicolor/scalable/apps/aculos-logo.svg -- "$@"
 }
 
 region() {   # region MODE: select an area with Noctalia, whose image comes back to "--from-stdin MODE"

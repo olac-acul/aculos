@@ -62,6 +62,7 @@ remember() { mkdir -p "$state"; grep -v "^$1=" "$answers" 2>/dev/null >"$answers
 [ -r "$answers" ] && . "$answers"
 VAULT_URL="${VAULT_URL:-}"; DOTFILES_REPO="${DOTFILES_REPO:-}"; HEADSCALE_URL="${HEADSCALE_URL:-}"
 
+command -v aculos-about >/dev/null && aculos-about --logo
 printf '%sWelcome to aculOs.%s This sets up your account: password vault, SSH keys, dotfiles and apps.\n' "$bold" "$off"
 note "Each step is skipped when already done; you can stop with Ctrl+C and run aculos-setup again later."
 if ! yes_no "Start now?"; then

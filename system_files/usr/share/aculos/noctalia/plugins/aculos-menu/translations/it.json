@@ -29,5 +29,8 @@
   "launcher": {
     "open_panel": "Apri il pannello di aculOs",
     "open_panel_hint": "tutti i comandi e le scorciatoie (Mod+?); oppure scrivi per cercare, try <nome>, save <nome>"
+  },
+  "widget": {
+    "tooltip": "Clic: centro di controllo · clic destro: tutti i comandi e i tasti (Mod+?) · clic centrale: launcher"
   }
 }

@@ -53,7 +53,7 @@ def write(path, text):
 
 
 def notify(title, body, urgency="normal"):
-    subprocess.run(["notify-send", "--app-name=aculOs", "--icon=system-software-update", f"--urgency={urgency}",
+    subprocess.run(["notify-send", "--app-name=aculOs", "--icon=/usr/share/icons/hicolor/scalable/apps/aculos-logo.svg", f"--urgency={urgency}",
                     title, body])
 
 

@@ -177,7 +177,7 @@ end
 
 render = function()
   local header = {
-    ui.label({ text = string.upper(tr("title")), fontSize = 16, fontWeight = "bold", color = "primary" }),
+    shared.logo(3),
     ui.input({
       key = "query-" .. searchFocus,
       value = query,

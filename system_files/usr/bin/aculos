@@ -1,7 +1,7 @@
 #!/bin/bash
 # aculos: one entry point for the aculOs commands. "aculos NAME ARGS..." runs "aculos-NAME ARGS...", so both
 # spellings work. "aculos" alone (or "aculos help") lists the commands with a one-line description, taken from the
-# first line of each command that reads "aculos-NAME...: description".
+# first line of each command that reads "aculos-NAME...: description", under the logo (aculos about).
 set -euo pipefail
 
 describe() {   # describe FILE NAME: the description in the command's header, up to the first stop or comma
@@ -27,6 +27,7 @@ commands() {   # "name:description" for every aculos-* command on PATH (first on
 }
 
 usage() {
+    [ -t 1 ] && command -v aculos-about >/dev/null && aculos-about --logo
     echo "Usage: aculos <command> [arguments]"
     echo
     echo "Commands:"

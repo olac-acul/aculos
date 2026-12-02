@@ -18,7 +18,7 @@ if ! flock -n 9; then
 fi
 
 notify() {
-    notify-send --app-name=aculOs --icon=network-wireless -- "$@" 9>&-
+    notify-send --app-name=aculOs --icon=/usr/share/icons/hicolor/scalable/apps/aculos-logo.svg -- "$@" 9>&-
 }
 
 connectivity() {   # full, portal, limited, none or unknown; "check" asks NetworkManager to test again now

@@ -29,5 +29,8 @@
   "launcher": {
     "open_panel": "Open the aculOs panel",
     "open_panel_hint": "every command and keyboard shortcut (Mod+?); or type to search, try <name>, save <name>"
+  },
+  "widget": {
+    "tooltip": "Click: control center · right click: every command and key (Mod+?) · middle click: launcher"
   }
 }

@@ -79,6 +79,11 @@ _aculos_cmd_done() {
 add-zsh-hook preexec _aculos_cmd_start
 add-zsh-hook precmd _aculos_cmd_done
 
+# --- Text console (Ctrl+Alt+F2 and later): the logo and what to do if the graphical login does not come up
+if [[ -o login && $XDG_SESSION_TYPE == tty && -z $SSH_CONNECTION && -z $WAYLAND_DISPLAY ]] && (( $+commands[aculos-about] )); then
+  aculos-about --console
+fi
+
 # --- fzf (Ctrl+R history, Ctrl+T files, Alt+C folders)
 [[ -r /usr/share/fzf/shell/key-bindings.zsh ]] && source /usr/share/fzf/shell/key-bindings.zsh
 # Colors from the Noctalia palette, when its "fzf" template is enabled

@@ -16,5 +16,5 @@ for f in "$@"; do
 done
 msg="$ok sent to $dest"
 [ $ko -gt 0 ] && msg="$msg, $ko NOT sent (is the device reachable? is the VPN up?)"
-if command -v notify-send >/dev/null; then notify-send -i document-send "Send to $dest" "$msg"; else echo "$msg"; fi
+if command -v notify-send >/dev/null; then notify-send --app-name=aculOs --icon=/usr/share/icons/hicolor/scalable/apps/aculos-logo.svg "Send to $dest" "$msg"; else echo "$msg"; fi
 [ $ko -eq 0 ]

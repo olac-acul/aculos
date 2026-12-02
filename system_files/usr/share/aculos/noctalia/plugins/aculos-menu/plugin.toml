@@ -1,10 +1,11 @@
 # aculOs menu: every command of this machine in one list (aculos-commands --json: the aculOs commands, the user's
-# own groups from ~/.config/aculos/commands.json, the themes and the niri keys), shown three ways: this panel
-# (Mod+?; Mod+Space is /aculos in the launcher), the /aculos launcher provider, and "aculos commands" in a terminal.
+# own groups from ~/.config/aculos/commands.json, the themes and the niri keys), browsed in this panel (Mod+?),
+# searched in the launcher (Mod+Space, also /aculos) and printed by "aculos commands" in a terminal. Also the aculOs
+# logo for the bar (widget "aculos/menu:logo"), which opens the control center and this panel.
 
 id = "aculos/menu"
 name = "aculOs menu"
-version = "2.0.0"
+version = "2.1.0"
 # 22 for the relative require of shared.luau, 33 for capture_keys with revealKey (arrow keys in the panel); held
 # keys repeat through our own timer (panel.luau), the host repeats need 57
 plugin_api = 33
@@ -31,3 +32,8 @@ entry = "menu.luau"
 prefix = "aculos"
 glyph = "settings"
 include_in_global_search = true
+
+# The aculOs logo in the bar, in place of the control center button (bar.*.start in the Noctalia config)
+[[widget]]
+id = "logo"
+entry = "widget.luau"

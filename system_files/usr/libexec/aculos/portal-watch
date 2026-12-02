@@ -14,7 +14,7 @@ last_offer = 0.0
 
 
 def offer():
-    r = subprocess.run(["notify-send", "--app-name=aculOs", "--icon=network-wireless", "--urgency=critical",
+    r = subprocess.run(["notify-send", "--app-name=aculOs", "--icon=/usr/share/icons/hicolor/scalable/apps/aculos-logo.svg", "--urgency=critical",
                         "--action=signin=Sign in", "--wait", "--",
                         "This Wi-Fi asks you to sign in",
                         "Sign in opens its login page, pausing the Tailscale exit node and DNS until you are online."],

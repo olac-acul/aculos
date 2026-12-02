@@ -17,6 +17,41 @@ function M.tr(key, args)
   return noctalia.tr(key, args)
 end
 
+-- The aculOs logo (/usr/share/aculos/logo/aculos-logo.svg), 35 x 7 pixels: "#" the letters, "o" the square O.
+-- Drawn with boxes rather than loaded from the SVG, so that it takes the theme colors: the letters in the text
+-- color, the O in the accent color. pixel: the size of one pixel; onlyO: just the square O (7 x 7), for a vertical
+-- bar.
+local LOGO = {
+  "                  ##  ooooooo      ",
+  "                   #  o     o      ",
+  " ###   #### #   #  #  o     o  ####",
+  "    # #     #   #  #  o     o #    ",
+  " #### #     #   #  #  o     o  ### ",
+  "#   # #     #   #  #  o     o     #",
+  " ####  ####  #### ### ooooooo #### ",
+}
+local LOGO_FILL = { ["#"] = "on_surface", o = "primary" }
+
+function M.logo(pixel, onlyO)
+  local rows = {}
+  for y, full in ipairs(LOGO) do
+    local line = onlyO and string.sub(full, 23, 29) or full
+    local runs = {}
+    local x = 1
+    while x <= #line do
+      local c = string.sub(line, x, x)
+      local n = 1
+      while string.sub(line, x + n, x + n) == c do
+        n += 1
+      end
+      table.insert(runs, ui.box({ width = n * pixel, height = pixel, fill = LOGO_FILL[c] }))
+      x += n
+    end
+    table.insert(rows, ui.row({ key = "logo-" .. y, gap = 0 }, runs))
+  end
+  return ui.column({ key = "logo", gap = 0 }, rows)
+end
+
 function M.groups()
   return groups, loadError, loaded
 end
