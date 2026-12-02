@@ -88,16 +88,22 @@ def image(out):
                      "(aculos update retry tries it again)")
         except (OSError, ValueError):
             out.warn("went back to the previous image (aculos update status)")
-    _, show, _ = run(["systemctl", "show", "rpm-ostreed-automatic.service", "-p", "Result",
-                      "-p", "ExecMainStartTimestamp", "-p", "ConditionResult", "-p", "ExecMainStatus"])
+    _, show, _ = run(["systemctl", "show", "rpm-ostreed-automatic.service", "-p", "Result", "-p", "ExecMainStartTimestamp",
+                      "-p", "ConditionResult", "-p", "ConditionTimestamp"])
     props = dict(line.split("=", 1) for line in show.splitlines() if "=" in line)
-    last = props.get("ExecMainStartTimestamp") or "never"
-    if props.get("Result") not in (None, "success"):
+    _, show, _ = run(["systemctl", "show", "rpm-ostreed-automatic.timer", "-p", "LastTriggerUSec",
+                      "-p", "NextElapseUSecRealtime"])
+    timer = dict(line.split("=", 1) for line in show.splitlines() if "=" in line)
+    last = props.get("ExecMainStartTimestamp") or timer.get("LastTriggerUSec") or "never"
+    upcoming = f"; next {timer['NextElapseUSecRealtime']}" if timer.get("NextElapseUSecRealtime") else ""
+    result = props.get("Result")
+    if result == "exec-condition" or (props.get("ConditionTimestamp") and props.get("ConditionResult") == "no"):
+        # ExecCondition (metered network, or on battery under 20%) or a Condition said no
+        out.info(f"automatic update skipped last time (metered network or low battery); last try {last}{upcoming}")
+    elif result not in (None, "success"):
         out.warn(f"automatic update failed (last run {last}): journalctl -u rpm-ostreed-automatic")
-    elif props.get("ConditionResult") == "no":
-        out.info(f"automatic update skipped last time (metered network or low battery); last run {last}")
     else:
-        out.ok(f"automatic update: last run {last}")
+        out.ok(f"automatic update: last run {last}{upcoming}")
 
 
 def etc_changes(out, full):
