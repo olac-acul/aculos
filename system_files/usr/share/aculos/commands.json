@@ -1,0 +1,77 @@
+{
+  "_comment": "The aculOs commands, shown by the aculOs panel (Mod+Space; Mod+? opens it on the keys), by /aculos in the launcher and by 'aculos commands'. ~/.config/aculos/commands.json adds the user's own groups, or entries to these groups (same id). action: terminal (default: opens in the terminal), hold (terminal kept open until Enter, to read the output), notify (runs quietly, the output in a notification), spawn (starts a program), copy (copies 'copy', or the command, to paste and complete), panel (opens the Noctalia panel named by the command). plugin: shown only when that Noctalia plugin is enabled. The themes and the keys are added by 'aculos commands'.",
+  "groups": [
+    {
+      "id": "system",
+      "title": "System",
+      "glyph": "settings",
+      "entries": [
+        { "title": "Update now", "command": "aculos update", "action": "hold" },
+        { "title": "Update status", "command": "aculos update status", "action": "notify" },
+        { "title": "What the waiting update changes", "command": "aculos update changes", "action": "hold" },
+        { "title": "Charge and thresholds", "command": "aculos battery", "action": "notify" },
+        { "title": "Charge to 100% once", "command": "aculos battery full", "action": "notify" },
+        { "title": "Battery back to 80-85%", "command": "aculos battery normal", "action": "notify" },
+        { "title": "System monitor", "command": "noctalia msg panel-open control-center system", "action": "spawn" },
+        { "title": "Turn SSH access on", "command": "aculos ssh on", "action": "hold" },
+        { "title": "Turn SSH access off", "command": "aculos ssh off", "action": "hold" },
+        { "title": "Run the first-login setup again", "command": "aculos setup" }
+      ]
+    },
+    {
+      "id": "screen",
+      "title": "Screen",
+      "glyph": "device-desktop",
+      "entries": [
+        { "title": "Copy text from the screen (OCR)", "command": "aculos capture text", "action": "spawn" },
+        { "title": "Annotate a screenshot", "command": "aculos capture edit", "action": "spawn" },
+        { "title": "Copy a QR code from the screen", "command": "aculos capture qr", "action": "spawn" },
+        { "title": "Pick a color", "command": "aculos capture color", "action": "spawn" },
+        { "title": "Next screen layout", "command": "aculos display switch", "action": "notify" },
+        { "title": "Saved screen layouts", "command": "aculos display list", "action": "notify" },
+        { "title": "Save the screen layout", "command": "aculos display save <name>", "action": "copy", "copy": "aculos display save " }
+      ]
+    },
+    {
+      "id": "appearance",
+      "title": "Appearance",
+      "glyph": "palette",
+      "entries": [
+        { "title": "Choose a wallpaper", "command": "wallpaper", "action": "panel" },
+        { "title": "Text size 90%", "command": "aculos text-size 90", "action": "notify" },
+        { "title": "Text size 100%", "command": "aculos text-size 100", "action": "notify" },
+        { "title": "Text size 110%", "command": "aculos text-size 110", "action": "notify" },
+        { "title": "Text size 125%", "command": "aculos text-size 125", "action": "notify" }
+      ]
+    },
+    {
+      "id": "network",
+      "title": "Network",
+      "glyph": "network",
+      "entries": [
+        { "title": "Sign in to a Wi-Fi login page", "command": "aculos portal" },
+        { "title": "Open the remote session", "command": "aculos remote" },
+        { "title": "Send files with Taildrop", "command": "carlocamacho/taildrop:send", "action": "panel", "plugin": "carlocamacho/taildrop" },
+        { "title": "VPN connections", "command": "andrewdems/vpn-manager:panel", "action": "panel", "plugin": "andrewdems/vpn-manager" }
+      ]
+    },
+    {
+      "id": "apps",
+      "title": "Apps",
+      "glyph": "apps",
+      "entries": [
+        { "title": "pi in the agent box", "command": "aculos agent pick pi" },
+        { "title": "pi with the local model", "command": "aculos agent pick --local pi" },
+        { "title": "Claude Code in the agent box", "command": "aculos agent pick claude" },
+        { "title": "Codex in the agent box", "command": "aculos agent pick codex" },
+        { "title": "Agent box connections", "command": "aculos agent stats", "action": "spawn" },
+        { "title": "Test VMs", "command": "virsh -c qemu:///system list --all", "action": "hold" },
+        { "title": "Virtual machine manager", "command": "virt-manager", "action": "spawn" },
+        { "title": "Install the Flatpak apps in the list", "command": "aculos flatpak", "action": "hold" },
+        { "title": "Try a program without installing it", "command": "aculos try <name>", "action": "copy", "copy": "aculos try " },
+        { "title": "Notes", "command": "noctalia/notes:panel", "action": "panel", "plugin": "noctalia/notes" },
+        { "title": "Find files", "command": "nightwatch75/file-search:panel", "action": "panel", "plugin": "nightwatch75/file-search" }
+      ]
+    }
+  ]
+}

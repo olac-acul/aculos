@@ -1,0 +1,62 @@
+#!/bin/bash
+# aculos-capture: text, QR codes and colors from the screen, and screenshots to annotate.
+# Usage: aculos capture text     select an area: its text (OCR, English and Italian) goes to the clipboard
+#        aculos capture qr       select an area: the QR code's content goes to the clipboard
+#        aculos capture color    pick a pixel: its #RRGGBB goes to the clipboard
+#        aculos capture edit     select an area and annotate it (arrows, text, blur), then copy or save
+# The area is chosen with Noctalia's region selector (Escape cancels), which pipes the image back to this command
+# ("--from-stdin"). The OCR and QR results are copied as sensitive, so clipboard managers do not keep them (a QR
+# code often holds a one-time password or a Wi-Fi key).
+set -euo pipefail
+
+notify() {
+    notify-send --app-name=aculOs --icon=edit-paste -- "$@"
+}
+
+region() {   # region MODE: select an area with Noctalia, whose image comes back to "--from-stdin MODE"
+    noctalia msg screenshot-region --no-annotate --no-save-to-file --no-copy-to-clipboard --no-confirm-region \
+        --pipe-to-command --pipe-command "exec aculos-capture --from-stdin $1" >/dev/null
+}
+
+from_stdin() {   # the selected area as PNG on stdin
+    local result
+    case "$1" in
+        text)
+            # trailing spaces off, leading blank lines off, runs of blank lines squeezed (the trailing ones go with $())
+            result=$(tesseract stdin stdout -l eng+ita 2>/dev/null | sed -e 's/[[:space:]]*$//' -e '/./,$!d' | cat -s)
+            if [ -z "$result" ]; then
+                notify "No text found" "Try a larger area, or one with more contrast."
+                exit 1
+            fi
+            printf '%s' "$result" | wl-copy --sensitive
+            notify "Text copied" "$(head -c 300 <<<"$result")"
+            ;;
+        qr)
+            result=$(zbarimg --quiet --raw -Sdisable -Sqrcode.enable - 2>/dev/null || true)
+            if [ -z "$result" ]; then
+                notify "No QR code found" "Select the whole code, with a little margin."
+                exit 1
+            fi
+            printf '%s' "${result%$'\n'}" | wl-copy --sensitive
+            case "$result" in
+                otpauth:* | WIFI:*) notify "QR code copied" "It holds a secret: paste it where it is needed." ;;
+                *) notify "QR code copied" "$(head -c 300 <<<"$result")" ;;
+            esac
+            ;;
+        *)
+            echo "aculos capture: unknown mode \"$1\"" >&2
+            exit 2
+            ;;
+    esac
+}
+
+case "${1:-}" in
+    text | qr) region "$1" ;;
+    color) noctalia msg color-pick >/dev/null ;;
+    edit) noctalia msg screenshot-region --annotate >/dev/null ;;
+    --from-stdin) from_stdin "${2:-}" ;;
+    *)
+        echo "Usage: aculos capture text|qr|color|edit" >&2
+        exit 2
+        ;;
+esac

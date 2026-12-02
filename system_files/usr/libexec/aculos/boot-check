@@ -1,0 +1,158 @@
+#!/usr/bin/python3 -I
+"""Boot check: after an update, the new image must reach a working graphical login, or the system goes back to the
+previous image by itself.
+
+Same idea as greenboot, which cannot be used here: its automatic fallback needs GRUB's boot counter, and bootupd's
+static GRUB configuration has none.
+
+  boot-check            at boot (aculos-boot-check.service). An image already known good is left alone. Otherwise,
+                        within TIMEOUT seconds the greeter or a user's niri session must stay up for STABLE seconds
+                        (same session or process). If it does, the image is good. If it does not, and there is a previous
+                        image, the image is marked bad, the previous one is set as default (bootc rollback) and the
+                        machine restarts. Nothing is checked on an image without a previous one (first install), or
+                        on a bad image the user chose by hand from the boot menu.
+  boot-check --staged   when an update is staged (aculos-boot-check-staged.path): a bad image is unstaged, so the
+                        daily update does not bring it back. "aculos update retry" forgets the bad images.
+  boot-check --dry-run  check now and say what would happen, without changing anything.
+
+State in /var/lib/aculos/boot-check: "good" and "bad" (one image digest per line) and "rollback.json" (the last
+rollback, shown by the update notification at the next login).
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+STATE = "/var/lib/aculos/boot-check"
+TIMEOUT = 240   # seconds after the start of the check
+STABLE = 20     # the same greeter or session process must be alive this long
+POLL = 5
+
+
+def log(message):
+    print(message, flush=True)
+
+
+def deployments():
+    out = subprocess.run(["rpm-ostree", "status", "--json"], capture_output=True, text=True, timeout=120,
+                         check=True).stdout
+    return json.loads(out).get("deployments", [])
+
+
+def image_id(d):   # the container image digest, the same for every machine and every pull of that build
+    return d.get("container-image-reference-digest") or d.get("checksum", "")
+
+
+def read_list(name):
+    try:
+        with open(os.path.join(STATE, name)) as f:
+            return {line.strip() for line in f if line.strip()}
+    except FileNotFoundError:
+        return set()
+
+
+def add_to_list(name, value):
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    if value not in read_list(name):
+        with open(os.path.join(STATE, name), "a") as f:
+            f.write(value + "\n")
+
+
+def pids(*args):
+    r = subprocess.run(["pgrep", *args], capture_output=True, text=True)
+    return {int(p) for p in r.stdout.split()}
+
+
+def login_signs():
+    """What proves a graphical login works, as stable keys: the greeter (its logind session, or its process, so a
+    renamed binary or a missing session class does not fail the check), or niri in a user's seat session."""
+    found = {("greeter-process", p) for p in pids("-u", "greetd", "-f", "(^|/)noctalia-greeter( |$)")}
+    try:
+        sessions = json.loads(subprocess.run(["loginctl", "list-sessions", "--json=short"], capture_output=True,
+                                             text=True, timeout=30).stdout or "[]")
+    except (ValueError, subprocess.SubprocessError):
+        sessions = []
+    for s in sessions:
+        if not s.get("seat"):
+            continue
+        if s.get("class") == "greeter":
+            found.add(("greeter-session", s.get("session")))
+        elif s.get("class") == "user":
+            found |= {("niri", p) for p in pids("-u", str(s["uid"]), "-x", "niri")}
+    return found
+
+
+def greetd_active():
+    return subprocess.run(["systemctl", "is-active", "--quiet", "greetd.service"]).returncode == 0
+
+
+def wait_for_login():
+    """True when a login process stays alive for STABLE seconds within TIMEOUT; otherwise the reason it failed."""
+    start = time.monotonic()
+    first_seen = {}   # sign -> when it was first seen
+    while time.monotonic() - start < TIMEOUT:
+        now = time.monotonic()
+        alive = login_signs() if greetd_active() else set()
+        first_seen = {k: first_seen.get(k, now) for k in alive}
+        if any(now - t >= STABLE for t in first_seen.values()):
+            return True, ""
+        time.sleep(POLL)
+    if not greetd_active():
+        return False, "the login service (greetd) is not running"
+    return False, f"no greeter and no niri session stayed up for {STABLE} seconds"
+
+
+def check(dry_run):
+    ds = deployments()
+    booted = next((d for d in ds if d.get("booted")), None)
+    if booted is None:
+        log("no booted deployment: not an image-based system")
+        return 0
+    current = image_id(booted)
+    version = booted.get("version") or current[:19]
+    if current in read_list("good"):
+        log(f"{version}: already known good")
+        return 0
+    if current in read_list("bad"):
+        log(f"{version}: marked bad earlier and chosen by hand: nothing to do")
+        return 0
+    previous = next((d for d in ds if not d.get("booted") and not d.get("staged")), None)
+    ok, reason = wait_for_login()
+    if ok:
+        log(f"{version}: the graphical login works")
+        if not dry_run:
+            add_to_list("good", current)
+        return 0
+    log(f"{version}: {reason}")
+    if previous is None:
+        log("no previous image to go back to")
+        return 1
+    back = previous.get("version") or image_id(previous)[:19]
+    if dry_run:
+        log(f"would mark {version} bad, go back to {back} and restart")
+        return 1
+    add_to_list("bad", current)
+    with open(os.path.join(STATE, "rollback.json"), "w") as f:
+        json.dump({"time": int(time.time()), "from": version, "to": back, "reason": reason}, f)
+        f.write("\n")
+    log(f"going back to {back} and restarting")
+    subprocess.run(["bootc", "rollback"], check=True)
+    subprocess.run(["systemctl", "reboot"], check=True)
+    return 1
+
+
+def unstage_bad():
+    staged = next((d for d in deployments() if d.get("staged")), None)
+    if staged is None or image_id(staged) not in read_list("bad"):
+        return 0
+    log(f"{staged.get('version') or image_id(staged)}: this image failed the boot check, removing it from the "
+        "next boot (\"aculos update retry\" tries it again)")
+    subprocess.run(["rpm-ostree", "cleanup", "--pending"], check=True)
+    return 0
+
+
+if __name__ == "__main__":
+    if "--staged" in sys.argv[1:]:
+        sys.exit(unstage_bad())
+    sys.exit(check("--dry-run" in sys.argv[1:]))

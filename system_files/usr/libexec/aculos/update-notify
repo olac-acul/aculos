@@ -1,33 +1,137 @@
 #!/usr/bin/python3 -I
-"""Desktop notification when a new aculOs image is staged (rpm-ostreed-automatic prepares it in the background;
-it becomes the system at the next reboot). Once per image: the last one notified is in
-~/.local/state/aculos/update-notified. Started by aculos-update-notify.path when the staged image changes, and at
-login."""
+"""Desktop notifications about the system image, at login and when an update is staged
+(aculos-update-notify.path):
+
+- a new image is staged (rpm-ostreed-automatic prepares it in the background; it becomes the system at the next
+  reboot): what changes, from the package diff between the running image and the staged one. Once per image: the
+  last one notified is in ~/.local/state/aculos/update-notified. An image that already failed the boot check is
+  not announced (aculos-boot-check-staged removes it);
+- the boot check went back to the previous image (/var/lib/aculos/boot-check/rollback.json, see
+  /usr/libexec/aculos/boot-check). Once per rollback: ~/.local/state/aculos/rollback-notified.
+
+"aculos update changes" prints the whole list."""
 import json
 import os
 import subprocess
+import time
 
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "aculos",
-                     "update-notified")
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "aculos")
+NOTIFIED = os.path.join(STATE_DIR, "update-notified")
+ROLLBACK_NOTIFIED = os.path.join(STATE_DIR, "rollback-notified")
+BOOT_CHECK = "/var/lib/aculos/boot-check"
 
-try:
-    out = subprocess.run(["rpm-ostree", "status", "--json"], capture_output=True, text=True, timeout=60).stdout
-    staged = [d for d in json.loads(out).get("deployments", []) if d.get("staged")]
-except (OSError, subprocess.SubprocessError, ValueError):
-    raise SystemExit(0)
-if not staged:
-    raise SystemExit(0)
-image = staged[0]
-checksum = image.get("checksum", "")
-try:
-    with open(STATE) as f:
-        if f.read().strip() == checksum:
-            raise SystemExit(0)
-except FileNotFoundError:
-    pass
-version = image.get("version") or checksum[:12]   # e.g. latest.20261125-ba0ef69: build date and commit
-subprocess.run(["notify-send", "--app-name=aculOs", "--icon=system-software-update",
-                "aculOs update ready", f"The new image ({version}) starts at the next reboot."])
-os.makedirs(os.path.dirname(STATE), exist_ok=True)
-with open(STATE, "w") as f:
-    f.write(checksum + "\n")
+# Packages worth naming in the notification, with the name to show; the rest are only counted
+KEY_PACKAGES = {
+    "kernel": "kernel",
+    "niri": "niri",
+    "noctalia-nightly": "Noctalia",
+    "noctalia-greeter": "greeter",
+    "mesa-dri-drivers": "Mesa",
+    "systemd": "systemd",
+    "firefox": "Firefox",
+    "librewolf": "LibreWolf",
+    "chromium": "Chromium",
+    "codium": "VSCodium",
+    "bitwarden": "Bitwarden",
+    "tailscale": "Tailscale",
+    "podman": "Podman",
+}
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text + "\n")
+
+
+def notify(title, body, urgency="normal"):
+    subprocess.run(["notify-send", "--app-name=aculOs", "--icon=system-software-update", f"--urgency={urgency}",
+                    title, body])
+
+
+def short(version):   # the readable part of an RPM version: 6.17.7-300.fc45 -> 6.17.7, 5.6.0^20261201git... -> 20261201
+    v = version.split("-")[0]
+    if "^" in v:
+        v = v.split("^")[1].split("git")[0] or v
+    return v
+
+
+def summary(old, new):
+    """A few lines: the key packages that change, then how many others."""
+    try:
+        out = subprocess.run(["rpm-ostree", "db", "diff", "--format=json", old, new], capture_output=True,
+                             text=True, timeout=120, check=True).stdout
+        diff = json.loads(out).get("pkgdiff", [])
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+    named, others = [], 0
+    for name, _kind, details in diff:
+        before = (details.get("PreviousPackage") or [None, None])[1]
+        after = (details.get("NewPackage") or [None, None])[1]
+        if name not in KEY_PACKAGES:
+            others += 1
+        elif before and after:
+            named.append(f"{KEY_PACKAGES[name]} {short(before)} → {short(after)}")
+        elif after:
+            named.append(f"{KEY_PACKAGES[name]} {short(after)} (new)")
+        else:
+            named.append(f"{KEY_PACKAGES[name]} removed")
+    if not diff:
+        return "Only aculOs's own files change, no packages."
+    lines = named[:]
+    if others:
+        lines.append(f"{others} {'more packages' if named else 'packages'} change")
+    return "\n".join(lines) + "\n(aculos update changes: the whole list)"
+
+
+def staged_update():
+    try:
+        out = subprocess.run(["rpm-ostree", "status", "--json"], capture_output=True, text=True, timeout=60).stdout
+        ds = json.loads(out).get("deployments", [])
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return
+    staged = next((d for d in ds if d.get("staged")), None)
+    booted = next((d for d in ds if d.get("booted")), None)
+    if staged is None or booted is None:
+        return
+    checksum = staged.get("checksum", "")
+    if read(NOTIFIED) == checksum:
+        return
+    bad = read(os.path.join(BOOT_CHECK, "bad")).split()
+    if staged.get("container-image-reference-digest") in bad:
+        return
+    version = staged.get("version") or checksum[:12]   # e.g. latest.20261125-ba0ef69: build date and commit
+    body = f"The new image ({version}) starts at the next reboot."
+    changes = summary(booted.get("checksum", ""), checksum)
+    if changes:
+        body += "\n" + changes
+    notify("aculOs update ready", body)
+    write(NOTIFIED, checksum)
+
+
+def rollback():
+    try:
+        with open(os.path.join(BOOT_CHECK, "rollback.json")) as f:
+            r = json.load(f)
+    except (OSError, ValueError):
+        return
+    if read(ROLLBACK_NOTIFIED) == str(r.get("time")):
+        return
+    when = time.strftime("%d/%m %H:%M", time.localtime(r.get("time", 0)))
+    notify("aculOs went back to the previous image",
+           f"The update {r.get('from')} did not reach the login ({r.get('reason')}), so on {when} the system "
+           f"restarted with {r.get('to')}. That image will not be installed again; the next build will.",
+           urgency="critical")
+    write(ROLLBACK_NOTIFIED, str(r.get("time")))
+
+
+rollback()
+staged_update()

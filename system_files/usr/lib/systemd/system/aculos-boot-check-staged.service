@@ -1,0 +1,6 @@
+[Unit]
+Description=Remove a staged update that already failed the boot check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aculos/boot-check --staged

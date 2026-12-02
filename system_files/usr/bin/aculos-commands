@@ -1,0 +1,311 @@
+#!/usr/bin/python3 -I
+# aculos-commands: lists every command of this machine in one place: the aculOs commands, your own groups, the themes
+# and the keyboard shortcuts. The same list is shown by the aculOs panel (Mod+?) and by /aculos in the launcher.
+# Usage: aculos commands                 all groups
+#        aculos commands <group>         one group (its id or title, e.g. screen, keys)
+#        aculos commands -s <word>       only the entries whose title, command or shortcut contains <word>
+#        aculos commands --json          everything as JSON, for the panel and the launcher
+# Sources: /usr/share/aculos/commands.json (the aculOs commands), then ~/.config/aculos/commands.json (your groups,
+# or entries added to an aculOs group with the same id; an entry with the same command as an aculOs one replaces
+# it), the themes from "aculos theme", and the binds of the niri configuration. Entries of a Noctalia plugin are
+# listed only when the plugin is enabled. Colors come from the terminal palette, so they follow the theme.
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+SYSTEM = "/usr/share/aculos/commands.json"
+USER = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "aculos", "commands.json")
+ACTIONS = {"terminal", "hold", "notify", "spawn", "copy", "panel"}
+
+
+def read_json(path, errors):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as e:
+        errors.append(f"cannot read {path}: {e}")
+        return []
+    groups = data.get("groups") if isinstance(data, dict) else None
+    return [g for g in groups if isinstance(g, dict)] if isinstance(groups, list) else []
+
+
+def enabled_plugins():
+    try:
+        r = subprocess.run(["noctalia", "msg", "config-get", "plugins.enabled"], capture_output=True, text=True,
+                           timeout=5)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def entry(e, plugins):
+    """A clean entry, or None: title and command needed, the plugin (if any) enabled. "wait": true is the older
+    spelling of "hold"."""
+    if not isinstance(e.get("title"), str) or not isinstance(e.get("command"), str):
+        return None
+    if isinstance(e.get("plugin"), str) and e["plugin"] not in plugins:
+        return None
+    action = e.get("action") if e.get("action") in ACTIONS else ("hold" if e.get("wait") is True else "terminal")
+    out = {"title": e["title"], "command": e["command"], "action": action}
+    if action == "copy":
+        out["copy"] = e["copy"] if isinstance(e.get("copy"), str) else e["command"]
+    return out
+
+
+def merge(system, user, plugins):
+    groups, by_id = [], {}
+    user_commands = {e.get("command") for g in user for e in g.get("entries", []) if isinstance(e, dict)}
+    for source, is_user in ((system, False), (user, True)):
+        for g in source:
+            gid = str(g.get("id") or f"group-{len(groups) + 1}")
+            if gid not in by_id:
+                by_id[gid] = {"id": gid, "title": str(g.get("title") or gid), "glyph": g.get("glyph") or "terminal-2",
+                              "entries": []}
+                groups.append(by_id[gid])
+            for e in g.get("entries", []):
+                if not isinstance(e, dict) or (not is_user and e.get("command") in user_commands):
+                    continue
+                clean = entry(e, plugins)
+                if clean:
+                    by_id[gid]["entries"].append(clean)
+    return groups, by_id
+
+
+def themes():
+    """The "aculos theme" lines: "* name  description" for the active one, "  name  description" for the others."""
+    try:
+        out = subprocess.run(["aculos-theme"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for line in out.splitlines():
+        m = re.match(r"^(.)\s(\S+)\s*(.*)$", line)
+        if m:
+            active = " (active)" if m.group(1) == "*" else ""
+            found.append({"title": f"Theme: {m.group(2)}{active}", "command": f"aculos theme {m.group(2)}",
+                          "action": "hold"})
+    return found
+
+
+# ---- niri binds ----
+
+def niri_config():
+    for path in (os.environ.get("NIRI_CONFIG"), os.path.expanduser("~/.config/niri/config.kdl"),
+                 "/etc/niri/config.kdl"):
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def kdl_lines(path, seen=None):
+    """The lines of a niri config with its includes expanded, comments and /- blocks left out."""
+    seen = seen if seen is not None else set()
+    real = os.path.realpath(path)
+    if real in seen or not os.path.isfile(real):
+        return []
+    seen.add(real)
+    try:
+        with open(real, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return []
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    lines, skip_depth = [], None
+    for raw in text.splitlines():
+        line = re.sub(r"(^|\s)//.*$", "", raw).rstrip()
+        depth_change = line.count("{") - line.count("}")
+        if skip_depth is not None:   # inside a block commented out with /-
+            skip_depth += depth_change
+            if skip_depth <= 0:
+                skip_depth = None
+            continue
+        if line.lstrip().startswith("/-"):
+            if depth_change > 0:
+                skip_depth = depth_change
+            continue
+        m = re.match(r'^\s*include\s+(?:optional=(?:true|false)\s+)?"([^"]+)"', line)
+        if m:
+            lines += kdl_lines(os.path.join(os.path.dirname(real), os.path.expanduser(m.group(1))), seen)
+            continue
+        lines.append(line)
+    return lines
+
+
+def pretty_key(chord):
+    names = {"mod": "Mod", "ctrl": "Ctrl", "control": "Ctrl", "alt": "Alt", "shift": "Shift", "super": "Super",
+             "win": "Super", "iso_level3_shift": "AltGr"}
+    def one(p):
+        if p.lower() in names:
+            return names[p.lower()]
+        if len(p) == 1:
+            return p.upper()
+        return p.capitalize() if p.isupper() else p   # ESCAPE -> Escape; XF86AudioMute stays
+    return "+".join(one(p) for p in chord.split("+"))
+
+
+KITTY_VALUE_OPTIONS = {"--title", "-T", "--class", "--name", "--app-id", "-o", "--override", "--directory", "-d",
+                       "--session", "--config", "-c"}
+
+
+def inner(argv):
+    """The program a terminal is asked to run (kitty --title pi aculos-agent pick pi -> aculos-agent pick pi)."""
+    if not argv or os.path.basename(argv[0]) != "kitty":
+        return argv
+    i = 1
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in KITTY_VALUE_OPTIONS else 1
+    return argv[i:] or argv
+
+
+def describe(action):
+    """For a bind: a readable title (used without hotkey-overlay-title), the shell command it runs (None for niri's
+    own actions) and the command to match against the entries (the program inside a terminal)."""
+    m = re.match(r'^spawn-sh\s+"((?:[^"\\]|\\.)*)"', action)
+    if m:
+        return f"Run: {m.group(1)}", m.group(1), m.group(1)
+    m = re.match(r"^spawn\s+(.*)$", action)
+    if m:
+        argv = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+        return f"Run: {' '.join(argv)}", shlex.join(argv), " ".join(inner(argv))
+    words = action.split()
+    name = words[0].replace("-", " ") if words else action
+    args = " ".join(w.strip('"') for w in words[1:])
+    # niri's own actions run from the list only without arguments ("niri msg action" parses those differently)
+    command = f"niri msg action {words[0]}" if len(words) == 1 and re.fullmatch(r"[a-z0-9-]+", words[0]) else None
+    return (name[:1].upper() + name[1:] + (f" {args}" if args else "")), command, None
+
+
+def binds():
+    """The binds of the niri configuration: (key, title, command or None, command to match), in config order."""
+    path = niri_config()
+    if path is None:
+        return []
+    out, depth, inside = [], 0, False
+    for line in kdl_lines(path):
+        stripped = line.strip()
+        if not inside and re.match(r"^binds\s*\{", stripped) and depth == 0:
+            inside, depth = True, 1
+            continue
+        if not inside:
+            continue
+        depth += stripped.count("{") - stripped.count("}")
+        if depth <= 0:
+            inside = False
+            continue
+        m = re.match(r"^([A-Za-z0-9_+]+)\s*(.*?)\{\s*(.*?);?\s*\}$", stripped)
+        if not m:
+            continue
+        key, props, action = m.group(1), m.group(2), m.group(3).strip().rstrip(";").strip()
+        if re.search(r"hotkey-overlay-title=null", props):
+            title_prop = None
+        else:
+            t = re.search(r'hotkey-overlay-title="((?:[^"\\]|\\.)*)"', props)
+            title_prop = t.group(1) if t else None
+        title, command, match = describe(action)
+        out.append((pretty_key(key), title_prop or title, command, match))
+    return out
+
+
+def normalize(cmd):   # "aculos-capture text" and "aculos capture text" are the same command
+    return re.sub(r"^aculos-([a-z0-9-]+)", r"aculos \1", " ".join(cmd.split()))
+
+
+# ---- output ----
+
+def collect():
+    errors = []
+    plugins = enabled_plugins()
+    groups, by_id = merge(read_json(SYSTEM, errors), read_json(USER, errors), plugins)
+    if "appearance" in by_id:
+        by_id["appearance"]["entries"][1:1] = themes()
+    keys = binds()
+    shortcut = {}
+    for key, _title, _command, match in keys:
+        if match:
+            shortcut.setdefault(normalize(match), key)
+    for g in groups:
+        for i, e in enumerate(g["entries"]):
+            e["key"] = f"{g['id']}:{i + 1}"
+            if normalize(e["command"]) in shortcut:
+                e["shortcut"] = shortcut[normalize(e["command"])]
+    groups = [g for g in groups if g["entries"]]
+    if keys:
+        groups.append({"id": "keys", "title": "Keys", "glyph": "keyboard", "entries": [
+            {"key": f"keys:{i + 1}", "title": title, "command": command or "", "action": "spawn" if command else "none",
+             "shortcut": key} for i, (key, title, command, _match) in enumerate(keys)]})
+    return groups, errors
+
+
+def usage(out):
+    print("Usage: aculos commands [<group>] [-s|--search <word>] [--json]", file=out)
+
+
+def main(argv):
+    group_filter, search, as_json = None, None, False
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a in ("-h", "--help"):
+            usage(sys.stdout)
+            return 0
+        if a == "--json":
+            as_json = True
+        elif a in ("-s", "--search"):
+            if not args:
+                usage(sys.stderr)
+                return 2
+            search = args.pop(0).lower()
+        elif group_filter is None:
+            group_filter = a.lower()
+        else:
+            usage(sys.stderr)
+            return 2
+    groups, errors = collect()
+    if as_json:
+        json.dump({"groups": groups, "errors": errors}, sys.stdout, ensure_ascii=False)
+        print()
+        return 0
+    for e in errors:
+        print(f"aculos commands: {e}", file=sys.stderr)
+    if group_filter is not None:
+        chosen = [g for g in groups if group_filter in (g["id"].lower(), g["title"].lower())]
+        if not chosen:
+            names = ", ".join(g["id"] for g in groups)
+            print(f"aculos commands: no group \"{group_filter}\" (groups: {names})", file=sys.stderr)
+            return 2
+        groups = chosen
+
+    color = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+    head, cmd, dim, off = ("\033[1;32m", "\033[33m", "\033[2m", "\033[0m") if color else ("", "", "", "")
+    shown = 0
+    for g in groups:
+        entries = g["entries"]
+        if search:
+            entries = [e for e in entries if any(search in e.get(k, "").lower() for k in ("title", "command", "shortcut"))]
+        if not entries:
+            continue
+        width = 4 + max(len(e["title"]) for e in entries)
+        print(f"{head}{g['title'].upper()}{off}")
+        for e in entries:
+            notes = []
+            if g["id"] != "keys" and e.get("shortcut"):
+                notes.append(e["shortcut"])
+            if e["action"] == "copy":
+                notes.append("copy and complete")
+            note = f"  {dim}({', '.join(notes)}){off}" if notes else ""
+            shown_cmd = e["shortcut"] if g["id"] == "keys" else e["command"]
+            print(f"  {e['title']:<{width}}{cmd}{shown_cmd}{off}{note}")
+        shown += 1
+    if shown == 0:
+        print("aculos commands: no command matches", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

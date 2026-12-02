@@ -16,8 +16,14 @@ It is a personal project: choices follow one person's use and may change at any 
 ## What's inside
 
 - niri + Noctalia, with noctalia-greeter on greetd
-- `aculos` command for everyday tasks, also as a menu in the launcher (Mod+Space); `aculos theme` switches
+- `aculos` command for everyday tasks; every command and keyboard shortcut in one list, shown in the aculOs
+  panel (Mod+?), in the launcher (Mod+Space) and by `aculos commands`; `aculos theme` switches
   between three desktop themes (squared, rounded, blue-dos) across Noctalia, niri, kitty, GTK apps and Firefox
+- Safe daily updates: the notification lists what changes, and if the graphical login does not come up after an
+  update the previous image comes back by itself
+- Screen tools (`aculos capture`): text by OCR, QR codes, colors, annotated screenshots; `aculos portal` signs in
+  to Wi-Fi login pages even with a VPN exit node on; password manager, chats and notifications are hidden from
+  screen sharing
 - Laptop tuning: fingerprint login, battery charge thresholds, tuned power profiles, zram
 - Tailscale, Syncthing, rootless Podman, snapshots of `/var/home` with snapper
 - `aculos-agent`: coding agents (pi, Claude Code, Codex) in a sandboxed container, with OpenSnitch asking before

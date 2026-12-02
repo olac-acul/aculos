@@ -57,6 +57,8 @@ dnf5 -y install \
 # Phase 5: external displays. kanshi reapplies the layout saved for each combination of displays (the profiles are
 # written by aculos-display), wl-mirror mirrors one display onto another, wlr-randr is for diagnostics.
 dnf5 -y install kanshi wl-mirror wlr-randr
+# Screen tools (aculos capture): OCR in English and Italian, QR codes
+dnf5 -y install tesseract tesseract-langpack-eng tesseract-langpack-ita zbar
 
 # Test VMs: libvirt with QEMU/KVM, to try new images, installs and first boots without touching the running system.
 # The modular daemons start on demand from their sockets; the "default" NAT network (virbr0) comes with
@@ -274,6 +276,10 @@ systemctl enable virtqemud.socket virtnetworkd.socket virtstoraged.socket virtno
 # User services: they start only if the user has their configuration in ~/.config/aculos (see the units)
 systemctl --global enable syncthing.service aculos-ntfy.service aculos-receive.service kanshi.service
 systemctl --global enable aculos-update-notify.service aculos-update-notify.path
+# Wi-Fi login pages (aculos portal): a notification offers to sign in
+systemctl --global enable aculos-portal-watch.service
+# After an update the graphical login must work, or the previous image comes back (/usr/libexec/aculos/boot-check)
+systemctl enable aculos-boot-check.service aculos-boot-check-staged.path
 # GRUB's "boot succeeded" user timer is not needed here and fails at every session: bootupd's static configuration
 # does not use boot_success, and /boot is mounted read-only (seen in the VM on Nov 23).
 systemctl --global disable grub-boot-success.timer

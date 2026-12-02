@@ -369,7 +369,8 @@ binds {
 
     // Mod-Shift-/, which is usually the same as Mod-?,
     // shows a list of important hotkeys.
-    Mod+Shift+Slash { show-hotkey-overlay; }
+    // aculOs: Mod+? opens the aculOs panel, with every command and key (niri's own overlay stays on Mod+F1)
+    Mod+Shift+Slash hotkey-overlay-title="aculOs panel: every command and key" { spawn-sh "noctalia msg panel-toggle aculos/menu:panel"; }
     Mod+F1 { show-hotkey-overlay; }
 
     // Suggested binds for running programs: terminal, app launcher, screen locker.
@@ -379,8 +380,8 @@ binds {
     XF86Display hotkey-overlay-title="Next screen layout: aculos display switch" { spawn "aculos-display" "switch"; }
     Mod+D hotkey-overlay-title="Run an Application: Noctalia" { spawn-sh "noctalia msg panel-toggle launcher"; }
     Alt+Space hotkey-overlay-title=null { spawn-sh "noctalia msg panel-toggle launcher"; }
-    // aculOs: the aculOs menu (Noctalia launcher, /aculos prefix; plugin in /usr/share/aculos/noctalia/plugins)
-    Mod+Space hotkey-overlay-title="aculOs menu" { spawn-sh "noctalia msg panel-toggle launcher /aculos"; }
+    // aculOs: the launcher, where a search finds the apps and the aculOs commands (the whole list: Mod+?)
+    Mod+Space hotkey-overlay-title="Launcher: apps and aculOs commands" { spawn-sh "noctalia msg panel-toggle launcher"; }
     Mod+S hotkey-overlay-title="Control Center: Noctalia" { spawn-sh "noctalia msg panel-toggle control-center"; }
     Mod+Shift+Comma hotkey-overlay-title="Settings: Noctalia" { spawn-sh "noctalia msg settings-toggle"; }
     Super+Alt+L hotkey-overlay-title="Lock the Screen: Noctalia" { spawn-sh "noctalia msg session lock"; }
@@ -624,12 +625,17 @@ binds {
     // a matching layout switch hotkey configured in xkb options above.
     // Having both at once on the same hotkey will break the switching,
     // since it will switch twice upon pressing the hotkey (once by xkb, once by niri).
-    // Mod+Space is the aculOs menu (see above)
+    // Mod+Space is the launcher (see above)
     // Mod+Shift+Space { switch-layout "prev"; }
 
     Print { screenshot; }
     Ctrl+Print { screenshot-screen; }
     Alt+Print { screenshot-window; }
+    // aculOs: text, QR codes and colors from the screen, screenshots to annotate (aculos capture)
+    Ctrl+Shift+4 hotkey-overlay-title="Copy text from the screen (OCR)" { spawn "aculos-capture" "text"; }
+    Ctrl+Shift+5 hotkey-overlay-title="Annotate a screenshot" { spawn "aculos-capture" "edit"; }
+    Ctrl+Shift+6 hotkey-overlay-title="Copy a QR code from the screen" { spawn "aculos-capture" "qr"; }
+    Ctrl+Shift+7 hotkey-overlay-title="Pick a color" { spawn "aculos-capture" "color"; }
 
     // Applications such as remote-desktop clients and software KVM switches may
     // request that niri stops processing the keyboard shortcuts defined here
@@ -656,6 +662,30 @@ window-rule {
     open-floating true
     default-column-width { fixed 1080; }
     default-window-height { fixed 920; }
+}
+
+// aculOs: screen sharing (from niri's wiki, "Screencasting"): password manager, chats and mail show as black boxes in a
+// screencast or screen share, and so do the notifications (they can carry messages and codes). Screenshots
+// still see them: those are taken on purpose.
+window-rule {
+    match app-id=r#"(?i)^(bitwarden|signal|org\.signal\.Signal|thunderbird.*|org\.mozilla\.thunderbird.*|net\.thunderbird\..*|deltachat-desktop|chat\.delta\.desktop.*|forkgramdesktop|io\.github\.forkgram\..*)$"#
+    block-out-from "screencast"
+}
+layer-rule {
+    match namespace="^noctalia-notification"
+    block-out-from "screencast"
+}
+// The window being shared on its own gets a red frame (border in squared and blue-dos, focus ring in rounded)
+window-rule {
+    match is-window-cast-target=true
+    border {
+        active-color "#e05555"
+        inactive-color "#8a2a2a"
+    }
+    focus-ring {
+        active-color "#e05555"
+        inactive-color "#8a2a2a"
+    }
 }
 
 debug {

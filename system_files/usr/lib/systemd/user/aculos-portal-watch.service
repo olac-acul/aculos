@@ -1,0 +1,12 @@
+[Unit]
+Description=Offer to sign in when a Wi-Fi asks for its login page (captive portal)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/aculos/portal-watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

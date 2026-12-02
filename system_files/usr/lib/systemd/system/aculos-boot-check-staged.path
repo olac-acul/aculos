@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch for a staged update that already failed the boot check
+ConditionPathExists=/run/ostree-booted
+
+[Path]
+# written by rpm-ostree when it stages an update (rpm-ostreed-automatic, or bootc upgrade by hand)
+PathChanged=/run/ostree/staged-deployment
+Unit=aculos-boot-check-staged.service
+
+[Install]
+WantedBy=multi-user.target

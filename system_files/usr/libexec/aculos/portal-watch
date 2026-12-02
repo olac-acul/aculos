@@ -1,0 +1,48 @@
+#!/usr/bin/python3 -I
+"""Watches NetworkManager's connectivity (aculos-portal-watch.service, user). When it finds a Wi-Fi login page
+(captive portal), a notification offers "Sign in", which runs "aculos portal" in a terminal: it pauses the
+Tailscale exit node and DNS, which would keep the page from opening, and puts them back once online.
+At most one notification every 10 minutes."""
+import re
+import subprocess
+import threading
+import time
+
+PORTAL = 2          # NM_CONNECTIVITY_PORTAL
+QUIET = 600         # seconds between two notifications
+last_offer = 0.0
+
+
+def offer():
+    r = subprocess.run(["notify-send", "--app-name=aculOs", "--icon=network-wireless", "--urgency=critical",
+                        "--action=signin=Sign in", "--wait", "--",
+                        "This Wi-Fi asks you to sign in",
+                        "Sign in opens its login page, pausing the Tailscale exit node and DNS until you are online."],
+                       capture_output=True, text=True)
+    if r.stdout.strip() == "signin":
+        subprocess.Popen(["kitty", "--title", "Wi-Fi sign-in", "aculos-portal"], start_new_session=True)
+
+
+def changed(value):
+    global last_offer
+    if value == PORTAL and time.monotonic() - last_offer > QUIET:
+        last_offer = time.monotonic()
+        threading.Thread(target=offer, daemon=True).start()
+
+
+def current():
+    out = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                          "org.freedesktop.NetworkManager", "Connectivity"], capture_output=True, text=True).stdout
+    m = re.match(r"u (\d+)", out)
+    return int(m.group(1)) if m else 0
+
+
+changed(current())
+monitor = subprocess.Popen(["gdbus", "monitor", "--system", "--dest", "org.freedesktop.NetworkManager",
+                            "--object-path", "/org/freedesktop/NetworkManager"], stdout=subprocess.PIPE, text=True)
+pattern = re.compile(r"'Connectivity': <uint32 (\d+)>")
+for line in monitor.stdout:
+    m = pattern.search(line)
+    if m:
+        changed(int(m.group(1)))
+raise SystemExit(monitor.wait() or 1)   # gdbus ended (NetworkManager restarted): systemd starts this again

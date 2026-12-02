@@ -1,0 +1,102 @@
+#!/bin/bash
+# aculos-portal: signs in to a Wi-Fi with a login page (captive portal: trains, hotels, conferences).
+# Usage: aculos portal
+# With a Tailscale exit node, or Tailscale's DNS, the login page cannot open: both go through the VPN tunnel, which
+# the portal blocks until you sign in. This pauses them, opens the page in a clean Chromium window (no extensions,
+# no saved data, plain HTTP allowed), waits until NetworkManager sees the internet, then closes the window and puts
+# the exit node and the DNS back. They are put back also when the window is closed or after 15 minutes.
+# aculos-portal-watch offers this from a notification when NetworkManager detects a login page.
+# Idea from Omarchy's omarchy-network-captive-portal.
+set -euo pipefail
+
+TIMEOUT=900
+lock=${XDG_RUNTIME_DIR:-/tmp}/aculos-portal.lock
+exec 9>"$lock"
+if ! flock -n 9; then
+    echo "aculos portal: already running" >&2
+    exit 1
+fi
+
+notify() {
+    notify-send --app-name=aculOs --icon=network-wireless -- "$@" 9>&-
+}
+
+connectivity() {   # full, portal, limited, none or unknown; "check" asks NetworkManager to test again now
+    LC_ALL=C timeout 10 nmcli networking connectivity check 2>/dev/null \
+        || LC_ALL=C nmcli networking connectivity 2>/dev/null || echo unknown
+}
+
+# What to pause: the exit node (by its Tailscale IP, to set it back) and Tailscale's DNS
+exit_node=""
+tailscale_dns=false
+if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
+    exit_node=$(tailscale status --json | python3 -I -c '
+import json, sys
+node = json.load(sys.stdin).get("ExitNodeStatus") or {}
+print(next((ip.split("/")[0] for ip in node.get("TailscaleIPs") or [] if "." in ip), ""))')
+    tailscale_dns=$(tailscale debug prefs | python3 -I -c '
+import json, sys
+print("true" if json.load(sys.stdin).get("CorpDNS") else "false")')
+fi
+
+paused=false
+browser=""
+profile=""
+restore() {
+    if [ -n "$browser" ] && kill -0 "$browser" 2>/dev/null; then
+        kill "$browser" 2>/dev/null || true
+        sleep 1
+    fi
+    [ -n "$profile" ] && rm -rf "$profile"
+    if $paused; then
+        paused=false
+        local ok=true
+        if [ "$tailscale_dns" = true ]; then tailscale set --accept-dns=true || ok=false; fi
+        if [ -n "$exit_node" ]; then tailscale set --exit-node="$exit_node" || ok=false; fi
+        if $ok; then
+            notify "Tailscale back on" "Exit node and DNS restored."
+        else
+            notify --urgency=critical "Tailscale not restored" \
+                "Turn the exit node back on from the bar, and run: tailscale set --accept-dns=true"
+        fi
+    fi
+}
+trap restore EXIT
+trap 'exit 130' INT TERM HUP
+
+if [ "$(connectivity)" = full ]; then
+    echo "Already online: no login page to open."
+    exit 0
+fi
+
+if [ -n "$exit_node" ] || [ "$tailscale_dns" = true ]; then
+    paused=true
+    [ -n "$exit_node" ] && tailscale set --exit-node=
+    [ "$tailscale_dns" = true ] && tailscale set --accept-dns=false
+    notify "Tailscale paused for the Wi-Fi login" "The exit node and the DNS come back once you are online."
+fi
+
+# NetworkManager's own check address: plain HTTP, so the portal can redirect it to its login page
+url=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager ConnectivityCheckUri 2>/dev/null | sed -n 's/^s "\(.*\)"$/\1/p')
+url=${url:-http://neverssl.com}
+profile=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/aculos-portal.XXXXXX")
+chromium-browser --user-data-dir="$profile" --no-first-run --no-default-browser-check --disable-extensions \
+    --app="$url" >/dev/null 2>&1 9>&- &
+browser=$!
+
+echo "Sign in on the page that opened; this window closes by itself once you are online."
+start=$SECONDS
+while [ $((SECONDS - start)) -lt $TIMEOUT ]; do
+    sleep 3
+    if [ "$(connectivity)" = full ]; then
+        notify "Online" "Signed in to the Wi-Fi."
+        exit 0
+    fi
+    if ! kill -0 "$browser" 2>/dev/null; then
+        echo "The login window was closed."
+        exit 1
+    fi
+done
+echo "Still not online after $((TIMEOUT / 60)) minutes: giving up."
+exit 1

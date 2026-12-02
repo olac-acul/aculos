@@ -1,0 +1,14 @@
+[Unit]
+Description=Check that the graphical login works after an update, or go back to the previous image
+Documentation=file:///usr/libexec/aculos/boot-check
+ConditionPathExists=/run/ostree-booted
+After=graphical.target greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aculos/boot-check
+# the check waits up to 4 minutes, then bootc rollback can take a while
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=graphical.target

@@ -1,12 +1,29 @@
+# aculOs menu: every command of this machine in one list (aculos-commands --json: the aculOs commands, the user's
+# own groups from ~/.config/aculos/commands.json, the themes and the niri keys), shown three ways: this panel
+# (Mod+?; Mod+Space is /aculos in the launcher), the /aculos launcher provider, and "aculos commands" in a terminal.
+
 id = "aculos/menu"
 name = "aculOs menu"
-version = "1.0.0"
-plugin_api = 24
+version = "2.0.0"
+# 22 for the relative require of shared.luau, 33 for capture_keys with revealKey (arrow keys in the panel); held
+# keys repeat through our own timer (panel.luau), the host repeats need 57
+plugin_api = 33
 author = "aculOs"
 license = "Apache-2.0"
 icon = "settings"
-description = "One menu for the aculOs commands: updates, appearance, screens, battery, agents, apps."
+description = "Every command of this machine in one list: aculOs commands, your own, themes and keyboard shortcuts."
 dependencies = ["aculos", "kitty"]
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 1000
+height = 680
+placement = "floating"
+position = "center"
+# Up/Down move the selection, Left/Right switch tab, Tab keeps the focus in the search box (onKey in panel.luau);
+# Enter comes from the search box's onSubmit.
+capture_keys = ["up", "down", "left", "right", "tab"]
 
 [[launcher_provider]]
 id = "menu"
