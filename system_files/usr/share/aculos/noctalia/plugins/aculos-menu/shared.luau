@@ -1,5 +1,6 @@
 --!nonstrict
--- Shared by the panel (Mod+?) and the launcher provider (/aculos): the command list, matching and running.
+-- Shared by the panel (Mod+?), the launcher provider (/aculos) and the bar widget: the command list, matching and
+-- running, and the logo.
 -- The list comes from "aculos-commands --json", which puts together the aculOs commands, the user's own groups, the
 -- themes and the niri keys; it is loaded again every time the panel or the menu opens, and the last copy is used
 -- meanwhile.
@@ -17,39 +18,36 @@ function M.tr(key, args)
   return noctalia.tr(key, args)
 end
 
--- The aculOs logo (/usr/share/aculos/logo/aculos-logo.svg), 35 x 7 pixels: "#" the letters, "o" the square O.
--- Drawn with boxes rather than loaded from the SVG, so that it takes the theme colors: the letters in the text
--- color, the O in the accent color. pixel: the size of one pixel; onlyO: just the square O (7 x 7), for a vertical
--- bar.
-local LOGO = {
-  "                  ##  ooooooo      ",
-  "                   #  o     o      ",
-  " ###   #### #   #  #  o     o  ####",
-  "    # #     #   #  #  o     o #    ",
-  " #### #     #   #  #  o     o  ### ",
-  "#   # #     #   #  #  o     o     #",
-  " ####  ####  #### ### ooooooo #### ",
-}
-local LOGO_FILL = { ["#"] = "on_surface", o = "primary" }
+-- The aculOs logo, 35 x 7 pixels, as one image: drawn with boxes it would show seams between the pixels at
+-- fractional scales (1.25, 1.7). Noctalia's "aculos-logo" template (~/.config/noctalia/templates.toml) writes it in
+-- the theme colors, the letters in the text color and the O in the accent color, to ~/.cache/aculos/logo-bar.svg
+-- whenever the palette changes, then sends the event "logo" to the bar widget. ui.image reloads only when its path
+-- changes, so each entry shows a copy under a new name (two names in turn). Without the template: the official logo,
+-- with its own colors.
+local LOGO_DARK = "/usr/share/aculos/logo/aculos-logo.svg"
+local LOGO_LIGHT = "/usr/share/aculos/logo/aculos-logo-light.svg"
+local LOGO_COPY = [[d="${XDG_CACHE_HOME:-$HOME/.cache}/aculos"; [ -s "$d/logo-bar.svg" ] || exit 1
+cp -f "$d/logo-bar.svg" "$d/logo-$1-$2.svg" && printf %s "$d/logo-$1-$2.svg"]]
+local logoPath = nil
+local logoSlot = 0
 
-function M.logo(pixel, onlyO)
-  local rows = {}
-  for y, full in ipairs(LOGO) do
-    local line = onlyO and string.sub(full, 23, 29) or full
-    local runs = {}
-    local x = 1
-    while x <= #line do
-      local c = string.sub(line, x, x)
-      local n = 1
-      while string.sub(line, x + n, x + n) == c do
-        n += 1
-      end
-      table.insert(runs, ui.box({ width = n * pixel, height = pixel, fill = LOGO_FILL[c] }))
-      x += n
+-- The logo image, pixel: the size of one of its 35 x 7 pixels.
+function M.logo(pixel, key)
+  return ui.image({ key = key or "logo", path = logoPath or (noctalia.isDarkMode() and LOGO_DARK or LOGO_LIGHT),
+    width = 35 * pixel, height = 7 * pixel, fit = "contain" })
+end
+
+-- Takes the latest themed logo; onDone() runs when it is there. who: a name for this entry's copies (widget, panel).
+function M.refreshLogo(who, onDone)
+  logoSlot = logoSlot % 2 + 1
+  noctalia.runAsync({ "sh", "-c", LOGO_COPY, "sh", who, tostring(logoSlot) }, function(r)
+    if r and r.exitCode == 0 and (r.stdout or "") ~= "" then
+      logoPath = r.stdout
     end
-    table.insert(rows, ui.row({ key = "logo-" .. y, gap = 0 }, runs))
-  end
-  return ui.column({ key = "logo", gap = 0 }, rows)
+    if onDone ~= nil then
+      onDone()
+    end
+  end, 5000)
 end
 
 function M.groups()

@@ -177,7 +177,7 @@ end
 
 render = function()
   local header = {
-    shared.logo(3),
+    shared.logo(3, "logo-panel"),
     ui.input({
       key = "query-" .. searchFocus,
       value = query,
@@ -233,6 +233,7 @@ function onOpen(context)
   panel.setNeedsFrameTick(false)
   takeGroups()
   render()
+  shared.refreshLogo("panel", render)
   local wanted = tab
   shared.refresh(function()
     tab = wanted
