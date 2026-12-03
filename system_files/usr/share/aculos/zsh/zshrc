@@ -60,6 +60,10 @@ if [[ -n ${ACULOS_DROPDOWN:-} && -r ${XDG_CONFIG_HOME:-$HOME/.config}/micro/colo
   [[ ${VISUAL:-} == micro ]] && export VISUAL='micro -colorscheme aculos-dropdown'
 fi
 
+# In kitty, ssh tells the server the terminal is xterm-256color: many servers do not know xterm-kitty, or color the
+# prompt only for *-256color terminals (Debian's and Ubuntu's .bashrc). Plain ssh: "command ssh".
+[[ $TERM == xterm-kitty ]] && alias ssh='TERM=xterm-256color ssh'
+
 # backup FILE: copies FILE to FILE.bak
 backup() { cp -a -- "$1" "$1.bak"; }
 # copy: copies standard input (or the given file) to the clipboard
