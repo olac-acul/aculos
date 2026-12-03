@@ -6,6 +6,12 @@ Usage:
                              open it the first time
   aculos dropdown --colors   write its colours again (run by Noctalia's "aculos-dropdown" template when the palette
                              changes)
+  aculos dropdown --note     a new note in micro, then the shell (what the terminal runs when notes are set)
+
+Notes: with "notes = <folder>" in ~/.config/aculos/dropdown.conf, the terminal starts in that folder with micro open on
+a new note named after the moment it starts (2026-12-03_14-35-12.md); Ctrl+Q saves it, asks for its name (Enter keeps
+it) and closes micro, and the shell stays there. A note left empty is not kept. This is micro's "aculosnote" plugin
+(/usr/share/aculos/micro), linked into ~/.config/micro/plug/; it acts only on that note.
 
 Its background is the colour of the active window border (the palette's primary colour), its text and border the
 palette's colour for text on it (on_primary), and the ANSI colours those of the palette's other mode, which read well on it; so it
@@ -38,6 +44,9 @@ SLIDE = os.path.join(CACHE, "dropdown-slide")   # how far up the hidden window w
 KITTY_CONF = os.path.join(CONFIG, "kitty", "kitty.conf")
 THEME_CONF = os.path.join(CONFIG, "kitty", "dropdown-theme.conf")   # written by aculos theme
 NIRI_RULE = os.path.join(CONFIG, "niri", "aculos-dropdown.kdl")   # include optional=true "./aculos-dropdown.kdl"
+SETTINGS = os.path.join(CONFIG, "aculos", "dropdown.conf")   # notes = <folder>
+NOTE_PLUGIN = "/usr/share/aculos/micro/aculosnote"
+NOTE_PLUGIN_LINK = os.path.join(CONFIG, "micro", "plug", "aculosnote")
 MICRO_SCHEME = os.path.join(CONFIG, "micro", "colorschemes", "aculos-dropdown.micro")
 SLIDE_TIME = 0.22   # seconds of the slide up before the window goes to the scratchpad
 
@@ -134,11 +143,44 @@ def top(w):
         return None
 
 
+def notes_folder():
+    """The "notes = <folder>" of dropdown.conf, if that folder exists."""
+    try:
+        with open(SETTINGS) as f:
+            for line in f:
+                key, _, value = line.partition("=")
+                if key.strip() == "notes" and value.strip():
+                    folder = os.path.expanduser(value.strip().strip('"'))
+                    return folder if os.path.isdir(folder) else None
+    except OSError:
+        pass
+    return None
+
+
+def note():
+    """Inside the terminal: micro on a new note, then the shell. The note is created by micro when saved."""
+    folder = notes_folder()
+    if folder:
+        os.chdir(folder)
+        path = os.path.join(folder, time.strftime("%Y-%m-%d_%H-%M-%S") + ".md")
+        if os.path.isdir(NOTE_PLUGIN) and not os.path.lexists(NOTE_PLUGIN_LINK):
+            os.makedirs(os.path.dirname(NOTE_PLUGIN_LINK), exist_ok=True)
+            os.symlink(NOTE_PLUGIN, NOTE_PLUGIN_LINK)
+        scheme = os.path.join(CONFIG, "micro", "colorschemes", "aculos-dropdown.micro")
+        args = ["micro"] + (["-colorscheme", "aculos-dropdown"] if os.environ.get("ACULOS_DROPDOWN")
+                            and os.path.exists(scheme) else []) + [path]
+        subprocess.run(args, env=dict(os.environ, ACULOS_NOTE=path))
+    shell = os.environ.get("SHELL") or "/bin/sh"
+    os.execvp(shell, [shell])
+
+
 def open_terminal():
     if not os.path.exists(COLORS):
         colors()
     config = [KITTY_CONF] if os.path.exists(KITTY_CONF) else []
     args = ["kitty", "--class", APP] + [a for c in config + [COLORS] for a in ("-c", c)]
+    if notes_folder():   # in the terminal: a new note, then the shell
+        args += [os.path.abspath(sys.argv[0]), "--note"]
     subprocess.Popen(args, cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(50):   # up to 5 s for the window
@@ -200,10 +242,12 @@ def main():
         print(__doc__.strip())
     elif args == ["--colors"]:
         colors()
+    elif args == ["--note"]:
+        note()
     elif not args:
         toggle()
     else:
-        print("Usage: aculos dropdown [--colors]", file=sys.stderr)
+        print("Usage: aculos dropdown [--colors | --note]", file=sys.stderr)
         sys.exit(2)
 
 

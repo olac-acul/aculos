@@ -28,7 +28,8 @@ It is a personal project: choices follow one person's use and may change at any 
   to Wi-Fi login pages even with a VPN exit node on; password manager, chats and notifications are hidden from
   screen sharing
 - A drop-down terminal (`aculos dropdown`, Mod+Shift+Return) that slides down from the top and keeps its session,
-  in the color of the window borders; with nirius, keys can go to an app's window if it is open instead
+  in the color of the window borders; it can start on a new note in micro, in a notes folder, and ask for its name
+  when micro closes; with nirius, keys can go to an app's window if it is open instead
   of opening another one
 - Laptop tuning: fingerprint login, battery charge thresholds, tuned power profiles, zram
 - Tailscale, Syncthing, rootless Podman, snapshots of `/var/home` with snapper
