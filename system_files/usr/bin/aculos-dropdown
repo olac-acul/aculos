@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""aculos-dropdown: the drop-down terminal, a kitty on top of the windows that keeps its session (Mod+`).
+"""aculos-dropdown: the drop-down terminal, a kitty on top of the windows that keeps its session (Mod+Shift+Return).
 
 Usage:
   aculos dropdown            show the drop-down terminal on this workspace, hide it if it has the focus,
@@ -7,9 +7,16 @@ Usage:
   aculos dropdown --colors   write its colours again (run by Noctalia's "aculos-dropdown" template when the palette
                              changes)
 
-Its background is the palette's tertiary colour, made dark (light in light mode), so it stands out from the other
-terminals and follows the wallpaper; a theme can fix it with [dropdown] in theme.toml (blue-dos: black, like the
-DOS prompt), written by aculos theme to ~/.config/kitty/dropdown-theme.conf.
+Its background is the colour of the active window border (the palette's primary colour), its text and border the
+palette's colour for text on it (on_primary), and the ANSI colours those of the palette's other mode, which read well on it; so it
+stands out from the other terminals and still follows the wallpaper. The border is a niri window rule in
+~/.config/niri/aculos-dropdown.kdl, which the personal niri configuration includes. A theme can set its own colours with
+[dropdown] in theme.toml (blue-dos: black, like the DOS prompt), written by aculos theme to
+~/.config/kitty/dropdown-theme.conf: then it keeps the colours of the other terminals, with those settings on top.
+micro gets a colour scheme for it, ~/.config/micro/colorschemes/aculos-dropdown.micro: the terminal sets
+ACULOS_DROPDOWN=1, and aculOs' zsh configuration then runs micro (and $EDITOR) with that scheme.
+It slides down from the top of the screen when shown and back up when hidden (niri animates the moves of floating
+windows; niri keeps at least 75 px of a window on screen, so the last strip goes at once).
 Hiding goes through nirius (niriusd.service): the window waits on the bottom workspace, floating, with its session.
 Size and place come from niri's window rule for app-id "aculos-dropdown".
 """
@@ -27,8 +34,12 @@ CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "aculos")
 TEMPLATE_OUT = os.path.join(CACHE, "kitty-dropdown.in")   # written by Noctalia from kitty-dropdown.in.tmpl
 COLORS = os.path.join(CACHE, "kitty-dropdown.conf")
+SLIDE = os.path.join(CACHE, "dropdown-slide")   # how far up the hidden window went, to bring it back down
 KITTY_CONF = os.path.join(CONFIG, "kitty", "kitty.conf")
 THEME_CONF = os.path.join(CONFIG, "kitty", "dropdown-theme.conf")   # written by aculos theme
+NIRI_RULE = os.path.join(CONFIG, "niri", "aculos-dropdown.kdl")   # include optional=true "./aculos-dropdown.kdl"
+MICRO_SCHEME = os.path.join(CONFIG, "micro", "colorschemes", "aculos-dropdown.micro")
+SLIDE_TIME = 0.22   # seconds of the slide up before the window goes to the scratchpad
 
 
 def run(*args):
@@ -38,33 +49,89 @@ def run(*args):
         return None
 
 
+def theme_settings():
+    try:
+        with open(THEME_CONF) as f:
+            return any(line.strip() and not line.lstrip().startswith("#") for line in f)
+    except OSError:
+        return False
+
+
 def colors():
     """kitty-dropdown.in has "mode dark|light" and one "dark ..." / "light ..." line per setting: keep the lines of the
-    current mode, then the theme's own settings."""
+    current mode, unless the theme sets its own. The window border takes the colour of the text; the "micro ..." lines
+    are micro's colour scheme."""
     lines = []
-    try:
-        with open(TEMPLATE_OUT) as f:
-            entries = [line.split(" ", 1) for line in f.read().splitlines() if " " in line]
-        mode = next((value for key, value in entries if key == "mode"), "dark")
-        lines = [value for key, value in entries if key == mode]
-    except OSError:
-        pass
+    if not theme_settings():
+        try:
+            with open(TEMPLATE_OUT) as f:
+                entries = [line.split(" ", 1) for line in f.read().splitlines() if " " in line]
+            mode = next((value for key, value in entries if key == "mode"), "dark")
+            lines = [value for key, value in entries if key == mode]
+        except OSError:
+            pass
+    scheme = [line.split(" ", 1)[1] for line in lines if line.startswith("micro ")]
+    lines = [line for line in lines if not line.startswith("micro ")]
+    if scheme:
+        write(MICRO_SCHEME, "# Written by aculos dropdown --colors: micro in the drop-down terminal.\n"
+              + "\n".join(scheme) + "\n")
+        lines.append("env ACULOS_DROPDOWN=1")   # for aculOs' zsh configuration: micro with that scheme
     lines.append("background_opacity 0.95")   # above other windows: the text behind must not show through
     if os.path.exists(THEME_CONF):
         lines.append(f"include {THEME_CONF}")
-    os.makedirs(CACHE, exist_ok=True)
-    with open(COLORS + ".tmp", "w") as f:
-        f.write("# Written by aculos dropdown --colors: colours of the drop-down terminal.\n" + "\n".join(lines) + "\n")
-    os.replace(COLORS + ".tmp", COLORS)
+    write(COLORS, "# Written by aculos dropdown --colors: colours of the drop-down terminal.\n" + "\n".join(lines) + "\n")
     run("pkill", "-USR1", "-f", f"kitty --class {APP}")   # the running one reloads its configuration
+    border = next((line.split()[1] for line in lines if line.startswith("foreground ")), None)
+    niri_rule(border)
 
 
-def windows():
-    r = run("niri", "msg", "--json", "windows")
+def niri_rule(color):
+    """The drop-down's border in niri: a window rule that niri reloads by itself when the file changes."""
+    text = "// Written by aculos dropdown --colors: border of the drop-down terminal.\n"
+    if color:
+        text += (f'window-rule {{\n    match app-id="{MATCH}"\n'
+                 f'    focus-ring {{\n        active-color "{color}"\n        inactive-color "{color}"\n    }}\n'
+                 f'    border {{\n        active-color "{color}"\n        inactive-color "{color}"\n    }}\n}}\n')
+    if os.path.isdir(os.path.dirname(NIRI_RULE)):
+        write(NIRI_RULE, text)
+
+
+def write(path, text):
+    """Write a file whole (nobody reads it half written), and only if it changes (niri reloads on every write)."""
     try:
-        return [w for w in json.loads(r.stdout) if w.get("app_id") == APP] if r and r.returncode == 0 else []
+        with open(path) as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def niri_json(*what):
+    r = run("niri", "msg", "--json", *what)
+    try:
+        return json.loads(r.stdout) if r and r.returncode == 0 else []
     except ValueError:
         return []
+
+
+def window():
+    return next((w for w in niri_json("windows") if w.get("app_id") == APP), None)
+
+
+def move_y(wid, change):
+    """Move the floating window up or down by change pixels (niri animates it)."""
+    run("niri", "msg", "action", "move-floating-window", "--id", str(wid), "-y", f"{change:+.0f}")
+
+
+def top(w):
+    try:
+        return w["layout"]["tile_pos_in_workspace_view"][1]
+    except (KeyError, IndexError, TypeError):
+        return None
 
 
 def open_terminal():
@@ -75,26 +142,56 @@ def open_terminal():
     subprocess.Popen(args, cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(50):   # up to 5 s for the window
-        if windows():
+        if window():
             break
         time.sleep(0.1)
     # On the scratchpad without moving it: it stays in view, and the next press hides it
     run("nirius", "scratchpad-toggle", "--app-id", MATCH, "--no-move")
 
 
+def hide(w):
+    """Slide up as far as niri lets it, remember how far, then to the scratchpad (nirius hides the focused one)."""
+    before = top(w)
+    if before is not None:
+        move_y(w["id"], -(before + w["layout"]["tile_size"][1]))
+        after = top(window() or {})
+        if after is not None and before - after > 0:
+            with open(SLIDE, "w") as f:
+                f.write(f"{before - after:.0f}\n")
+        time.sleep(SLIDE_TIME)
+    run("nirius", "scratchpad-show", "--app-id", MATCH)
+
+
+def show(w):
+    """Bring it to this workspace where it was hidden, at the top, then slide it down to where it was."""
+    run("nirius", "scratchpad-show", "--app-id", MATCH)
+    try:
+        with open(SLIDE) as f:
+            distance = float(f.read())
+        os.remove(SLIDE)
+    except (OSError, ValueError):
+        return
+    move_y(w["id"], distance)
+
+
 def toggle():
-    found = windows()
-    if not found:
+    w = window()
+    if not w:
         open_terminal()
         return
     nirius = run("nirius", "list-scratchpad") if shutil.which("nirius") else None
     if nirius is None or nirius.returncode != 0:   # no niriusd: just go to the window
-        run("niri", "msg", "action", "focus-window", "--id", str(found[0]["id"]))
+        run("niri", "msg", "action", "focus-window", "--id", str(w["id"]))
         return
     if APP not in nirius.stdout:   # niriusd restarted and forgot it: on the scratchpad again, where it is
         run("nirius", "scratchpad-toggle", "--app-id", MATCH, "--no-move")
-    # Focused: back to the scratchpad. Otherwise (hidden, or shown behind another window): here, with the focus
-    run("nirius", "scratchpad-show", "--app-id", MATCH)
+    current = next((ws["id"] for ws in niri_json("workspaces") if ws.get("is_focused")), None)
+    if w.get("is_focused"):
+        hide(w)
+    elif w.get("workspace_id") == current:   # shown behind another window: just the focus
+        run("nirius", "scratchpad-show", "--app-id", MATCH)
+    else:
+        show(w)
 
 
 def main():

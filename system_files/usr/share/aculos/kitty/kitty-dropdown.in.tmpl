@@ -1,3 +1,143 @@
 mode {{mode}}
-dark background {{colors.tertiary.dark.hex | set_lightness 12}}
-light background {{colors.tertiary.light.hex | set_lightness 94}}
+dark background {{colors.primary.dark.hex}}
+dark foreground {{colors.on_primary.dark.hex}}
+dark cursor {{colors.on_primary.dark.hex}}
+dark cursor_text_color {{colors.primary.dark.hex}}
+dark selection_background {{colors.on_primary.dark.hex}}
+dark selection_foreground {{colors.primary.dark.hex}}
+dark active_border_color {{colors.on_primary.dark.hex}}
+dark inactive_border_color {{colors.on_primary.dark.hex}}
+dark color0 {{colors.terminal_normal_black.light.hex}}
+dark color1 {{colors.terminal_normal_red.light.hex}}
+dark color2 {{colors.terminal_normal_green.light.hex}}
+dark color3 {{colors.terminal_normal_yellow.light.hex}}
+dark color4 {{colors.terminal_normal_blue.light.hex}}
+dark color5 {{colors.terminal_normal_magenta.light.hex}}
+dark color6 {{colors.terminal_normal_cyan.light.hex}}
+dark color7 {{colors.terminal_normal_white.light.hex}}
+dark color8 {{colors.terminal_bright_black.light.hex}}
+dark color9 {{colors.terminal_bright_red.light.hex}}
+dark color10 {{colors.terminal_bright_green.light.hex}}
+dark color11 {{colors.terminal_bright_yellow.light.hex}}
+dark color12 {{colors.terminal_bright_blue.light.hex}}
+dark color13 {{colors.terminal_bright_magenta.light.hex}}
+dark color14 {{colors.terminal_bright_cyan.light.hex}}
+dark color15 {{colors.terminal_bright_white.light.hex}}
+dark url_color {{colors.primary.light.hex}}
+dark active_tab_foreground {{colors.on_primary.light.hex}}
+dark active_tab_background {{colors.primary.light.hex}}
+dark inactive_tab_foreground {{colors.on_surface_variant.light.hex}}
+dark inactive_tab_background {{colors.surface_variant.light.hex}}
+dark cursor_trail_color {{colors.on_surface_variant.light.hex}}
+light background {{colors.primary.light.hex}}
+light foreground {{colors.on_primary.light.hex}}
+light cursor {{colors.on_primary.light.hex}}
+light cursor_text_color {{colors.primary.light.hex}}
+light selection_background {{colors.on_primary.light.hex}}
+light selection_foreground {{colors.primary.light.hex}}
+light active_border_color {{colors.on_primary.light.hex}}
+light inactive_border_color {{colors.on_primary.light.hex}}
+light color0 {{colors.terminal_normal_black.dark.hex}}
+light color1 {{colors.terminal_normal_red.dark.hex}}
+light color2 {{colors.terminal_normal_green.dark.hex}}
+light color3 {{colors.terminal_normal_yellow.dark.hex}}
+light color4 {{colors.terminal_normal_blue.dark.hex}}
+light color5 {{colors.terminal_normal_magenta.dark.hex}}
+light color6 {{colors.terminal_normal_cyan.dark.hex}}
+light color7 {{colors.terminal_normal_white.dark.hex}}
+light color8 {{colors.terminal_bright_black.dark.hex}}
+light color9 {{colors.terminal_bright_red.dark.hex}}
+light color10 {{colors.terminal_bright_green.dark.hex}}
+light color11 {{colors.terminal_bright_yellow.dark.hex}}
+light color12 {{colors.terminal_bright_blue.dark.hex}}
+light color13 {{colors.terminal_bright_magenta.dark.hex}}
+light color14 {{colors.terminal_bright_cyan.dark.hex}}
+light color15 {{colors.terminal_bright_white.dark.hex}}
+light url_color {{colors.primary.dark.hex}}
+light active_tab_foreground {{colors.on_primary.dark.hex}}
+light active_tab_background {{colors.primary.dark.hex}}
+light inactive_tab_foreground {{colors.on_surface_variant.dark.hex}}
+light inactive_tab_background {{colors.surface_variant.dark.hex}}
+light cursor_trail_color {{colors.on_surface_variant.dark.hex}}
+dark micro color-link default "{{colors.on_primary.dark.hex}}"
+dark micro color-link comment "{{colors.on_surface_variant.light.hex}}"
+dark micro color-link identifier "{{colors.on_primary.dark.hex}}"
+dark micro color-link constant "{{colors.tertiary.light.hex}}"
+dark micro color-link constant.string "{{colors.tertiary.light.hex}}"
+dark micro color-link constant.number "{{colors.secondary.light.hex}}"
+dark micro color-link statement "{{colors.primary.light.hex}}"
+dark micro color-link type "{{colors.secondary.light.hex}}"
+dark micro color-link preproc "{{colors.secondary.light.hex}}"
+dark micro color-link special "{{colors.primary.light.hex}}"
+dark micro color-link symbol "{{colors.on_primary.dark.hex}}"
+dark micro color-link symbol.brackets "{{colors.outline.light.hex}}"
+dark micro color-link underlined "{{colors.tertiary.light.hex}}"
+dark micro color-link error "{{colors.error.light.hex}}"
+dark micro color-link todo "{{colors.tertiary.light.hex}}"
+dark micro color-link selection "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link cursor-line "{{colors.primary.dark.hex | darken 7}}"
+dark micro color-link line-number "{{colors.outline.light.hex}}"
+dark micro color-link current-line-number "{{colors.on_primary.dark.hex}}"
+dark micro color-link gutter-info "{{colors.secondary.light.hex}}"
+dark micro color-link gutter-warning "{{colors.secondary.light.hex}}"
+dark micro color-link gutter-error "{{colors.error.light.hex}}"
+dark micro color-link statusline "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link statusline.inactive "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link statusline.suggestions "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link tabbar "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link tabbar.active "{{colors.on_primary.dark.hex}},{{colors.primary.dark.hex | darken 7}}"
+dark micro color-link diff-added "{{colors.primary.light.hex}}"
+dark micro color-link diff-modified "{{colors.secondary.light.hex}}"
+dark micro color-link diff-deleted "{{colors.error.light.hex}}"
+dark micro color-link message "{{colors.on_primary.dark.hex}}"
+dark micro color-link error-message "{{colors.on_error.light.hex}},{{colors.error.light.hex}}"
+dark micro color-link indent-char "{{colors.outline.light.hex}}"
+dark micro color-link color-column "{{colors.primary.dark.hex | darken 7}}"
+dark micro color-link divider "{{colors.outline.light.hex}}"
+dark micro color-link scrollbar "{{colors.outline.light.hex}}"
+dark micro color-link match-brace "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link hlsearch "{{colors.primary.dark.hex}},{{colors.on_primary.dark.hex}}"
+dark micro color-link tab-error "{{colors.error.light.hex}}"
+dark micro color-link trailingws "{{colors.error.light.hex}}"
+dark micro color-link ignore "{{colors.on_surface_variant.light.hex}}"
+light micro color-link default "{{colors.on_primary.light.hex}}"
+light micro color-link comment "{{colors.on_surface_variant.dark.hex}}"
+light micro color-link identifier "{{colors.on_primary.light.hex}}"
+light micro color-link constant "{{colors.tertiary.dark.hex}}"
+light micro color-link constant.string "{{colors.tertiary.dark.hex}}"
+light micro color-link constant.number "{{colors.secondary.dark.hex}}"
+light micro color-link statement "{{colors.primary.dark.hex}}"
+light micro color-link type "{{colors.secondary.dark.hex}}"
+light micro color-link preproc "{{colors.secondary.dark.hex}}"
+light micro color-link special "{{colors.primary.dark.hex}}"
+light micro color-link symbol "{{colors.on_primary.light.hex}}"
+light micro color-link symbol.brackets "{{colors.outline.dark.hex}}"
+light micro color-link underlined "{{colors.tertiary.dark.hex}}"
+light micro color-link error "{{colors.error.dark.hex}}"
+light micro color-link todo "{{colors.tertiary.dark.hex}}"
+light micro color-link selection "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link cursor-line "{{colors.primary.light.hex | lighten 7}}"
+light micro color-link line-number "{{colors.outline.dark.hex}}"
+light micro color-link current-line-number "{{colors.on_primary.light.hex}}"
+light micro color-link gutter-info "{{colors.secondary.dark.hex}}"
+light micro color-link gutter-warning "{{colors.secondary.dark.hex}}"
+light micro color-link gutter-error "{{colors.error.dark.hex}}"
+light micro color-link statusline "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link statusline.inactive "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link statusline.suggestions "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link tabbar "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link tabbar.active "{{colors.on_primary.light.hex}},{{colors.primary.light.hex | lighten 7}}"
+light micro color-link diff-added "{{colors.primary.dark.hex}}"
+light micro color-link diff-modified "{{colors.secondary.dark.hex}}"
+light micro color-link diff-deleted "{{colors.error.dark.hex}}"
+light micro color-link message "{{colors.on_primary.light.hex}}"
+light micro color-link error-message "{{colors.on_error.dark.hex}},{{colors.error.dark.hex}}"
+light micro color-link indent-char "{{colors.outline.dark.hex}}"
+light micro color-link color-column "{{colors.primary.light.hex | lighten 7}}"
+light micro color-link divider "{{colors.outline.dark.hex}}"
+light micro color-link scrollbar "{{colors.outline.dark.hex}}"
+light micro color-link match-brace "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link hlsearch "{{colors.primary.light.hex}},{{colors.on_primary.light.hex}}"
+light micro color-link tab-error "{{colors.error.dark.hex}}"
+light micro color-link trailingws "{{colors.error.dark.hex}}"
+light micro color-link ignore "{{colors.on_surface_variant.dark.hex}}"

@@ -52,6 +52,13 @@ alias jctl='journalctl -p 3 -xb'
 alias psmem='ps -eo pid,user,rss,comm --sort=-rss | head -15'
 alias tarnow='tar -acf'
 alias untar='tar -xvf'
+# In the drop-down terminal (aculos dropdown, which sets ACULOS_DROPDOWN) micro takes the colour scheme made for its
+# background, also as $EDITOR (git commit, sudoedit)
+if [[ -n ${ACULOS_DROPDOWN:-} && -r ${XDG_CONFIG_HOME:-$HOME/.config}/micro/colorschemes/aculos-dropdown.micro ]]; then
+  alias micro='micro -colorscheme aculos-dropdown'
+  [[ ${EDITOR:-} == micro ]] && export EDITOR='micro -colorscheme aculos-dropdown'
+  [[ ${VISUAL:-} == micro ]] && export VISUAL='micro -colorscheme aculos-dropdown'
+fi
 
 # backup FILE: copies FILE to FILE.bak
 backup() { cp -a -- "$1" "$1.bak"; }

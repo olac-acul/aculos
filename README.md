@@ -27,8 +27,9 @@ It is a personal project: choices follow one person's use and may change at any 
 - Screen tools (`aculos capture`): text by OCR, QR codes, colors, annotated screenshots; `aculos portal` signs in
   to Wi-Fi login pages even with a VPN exit node on; password manager, chats and notifications are hidden from
   screen sharing
-- A drop-down terminal (`aculos dropdown`, Mod+`) that keeps its session, tinted with the theme's colors; with
-  nirius, keys can go to an app's window if it is open instead of opening another one
+- A drop-down terminal (`aculos dropdown`, Mod+Shift+Return) that slides down from the top and keeps its session,
+  in the color of the window borders; with nirius, keys can go to an app's window if it is open instead
+  of opening another one
 - Laptop tuning: fingerprint login, battery charge thresholds, tuned power profiles, zram
 - Tailscale, Syncthing, rootless Podman, snapshots of `/var/home` with snapper
 - `aculos-agent`: coding agents (pi, Claude Code, Codex) in a sandboxed container, with OpenSnitch asking before
