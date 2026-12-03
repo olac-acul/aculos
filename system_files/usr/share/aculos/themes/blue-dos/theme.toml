@@ -33,6 +33,8 @@ color = "bold bright-yellow"
 "shell.panel.shadow" = false
 # solid bar from edge to edge, like the DOS menu bar
 "bar.default.font_family" = "Terminus (TTF)"
+# digits 14 px high with this font (workspaces, clock), as tall as the aculOs logo at the start of the bar
+"bar.default.font_scale" = 1.5
 "bar.default.background_opacity" = 1.0
 "bar.default.margin_ends" = 0
 "bar.default.margin_edge" = 0

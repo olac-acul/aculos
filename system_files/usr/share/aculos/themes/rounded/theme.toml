@@ -25,6 +25,8 @@ font = "Adwaita Sans 11"        # font of GTK apps
 "shell.panel.transparency_mode" = "soft"
 "shell.panel.shadow" = true
 "bar.default.font_family" = "Adwaita Sans"
+# digits 14 px high with this font (workspaces, clock), as tall as the aculOs logo at the start of the bar
+"bar.default.font_scale" = 1.34
 "bar.default.background_opacity" = 0.93
 "bar.default.margin_ends" = 4
 "bar.default.margin_edge" = 4
