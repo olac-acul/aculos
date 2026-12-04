@@ -1,0 +1,12 @@
+[Unit]
+Description=Put new Firefox windows in the Firefox column, as tabs (aculos-firefox)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/aculos-firefox watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

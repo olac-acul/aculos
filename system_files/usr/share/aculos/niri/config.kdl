@@ -196,6 +196,17 @@ layout {
         // inactive-gradient from="#505050" to="#808080" angle=45 relative-to="workspace-view"
     }
 
+    // Tabs of a tabbed column (Mod+W; aculos firefox puts the Firefox profiles in one): a row of bars above the
+    // window, one per tab, as long as the window together, so the tabs can be counted and clicked.
+    tab-indicator {
+        position "top"
+        width 6
+        gap 4
+        length total-proportion=1.0
+        gaps-between-tabs 6
+        place-within-column
+    }
+
     // You can also add a border. It's similar to the focus ring, but always visible.
     border {
         // The settings are the same as for the focus ring.
@@ -428,7 +439,8 @@ binds {
     // or do a four-finger swipe up on a touchpad.
     Mod+O repeat=false { toggle-overview; }
 
-    Mod+Q repeat=false { close-window; }
+    // Like close-window; in the column of Firefox profiles (aculos-firefox) it closes all of them
+    Mod+Q repeat=false hotkey-overlay-title="Close the window (Firefox: every profile in its column)" { spawn "aculos-firefox" "close"; }
 
     Mod+Left  { focus-column-left; }
     Mod+Down  { focus-window-down; }

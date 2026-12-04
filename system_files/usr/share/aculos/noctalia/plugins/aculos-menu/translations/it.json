@@ -38,5 +38,16 @@
       "label": "Spostamento del logo",
       "description": "Abbassa il logo di questi pixel nella barra, per allinearlo alle cifre del font della barra (lo impostano i temi di aculOs: 0,8 per Terminus, un pixel dello schermo a scala 1,25)."
     }
+  },
+  "firefox": {
+    "title": "Firefox",
+    "subtitle": "Quali profili apro? Si aprono affiancati, come schede di una sola colonna (Mod+Su/Giù per passare dall'uno all'altro, Mod+Q li chiude tutti).",
+    "loading": "Carico i profili…",
+    "none": "Nessun profilo di Firefox: avvia Firefox una volta.",
+    "open_already": "aperto",
+    "cancel": "Annulla",
+    "open": "Apri",
+    "footer": "↑↓ scegli · Spazio o il numero spunta · Invio apre · Esc chiude",
+    "error": "Non riesco a leggere i profili (aculos-firefox profiles)"
   }
 }

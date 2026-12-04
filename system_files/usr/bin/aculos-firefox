@@ -1,0 +1,272 @@
+#!/usr/bin/python3 -I
+"""aculos-firefox: Firefox profiles side by side, as tabs of one niri column.
+
+Started with no arguments (the Firefox entry of the launcher does this), it opens a panel to pick which profiles
+to open; with a web address or Firefox options it hands them to Firefox as usual. Every new Firefox window joins
+the column that already holds the other Firefox windows, shown as tabs (niri's tabbed display), also when it comes
+from Firefox's own profile menu. Mod+Q on a window of that column closes every profile in it.
+
+Usage: aculos-firefox                     pick the profiles to open (a Noctalia panel)
+       aculos-firefox URL|-OPTION...      Firefox, as usual
+       aculos-firefox profiles            the profiles as JSON: name, path, colour, open; and the last choice
+       aculos-firefox open NAME...        open these profiles (the ones not open yet) and remember the choice
+       aculos-firefox close               close the focused window; in the Firefox column, all of its windows
+       aculos-firefox watch               put new Firefox windows in the Firefox column (aculos-firefox-watch.service)
+
+Profiles are the ones of Firefox's profile manager (Profile Groups/*.sqlite), or of profiles.ini without it.
+"""
+import contextlib
+import glob
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+
+APP_ID = "org.mozilla.firefox"
+PANEL = "aculos/menu:firefox"
+HOME = os.path.realpath(os.path.expanduser("~"))
+ROOTS = [os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "mozilla", "firefox"),
+         os.path.join(HOME, ".mozilla", "firefox")]
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "aculos", "firefox.json")
+
+
+# --- profiles ---------------------------------------------------------------------------------------------------
+
+def root():
+    for r in ROOTS:
+        if os.path.isfile(os.path.join(r, "profiles.ini")):
+            return os.path.realpath(r)
+    return None
+
+
+def hex_colour(css):
+    """"rgb(245,204,88)" (the profile manager's colours) as "#f5cc58"; None when it is not one."""
+    try:
+        r, g, b = (int(v) for v in css.strip()[4:-1].split(","))
+        return f"#{r:02x}{g:02x}{b:02x}"
+    except (AttributeError, ValueError):
+        return None
+
+
+def running(path):
+    """A running Firefox keeps a "lock" symlink in its profile folder that points to "<address>:+<pid>"."""
+    try:
+        pid = int(os.readlink(os.path.join(path, "lock")).rsplit("+", 1)[1])
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def profiles():
+    base = root()
+    if not base:
+        return []
+    found = []
+    for db in sorted(glob.glob(os.path.join(base, "Profile Groups", "*.sqlite"))):
+        try:
+            with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as c:
+                found += [{"name": name, "path": os.path.realpath(os.path.join(base, path)), "colour": hex_colour(colour)}
+                          for name, path, colour in c.execute("SELECT name, path, themeFg FROM Profiles ORDER BY id")]
+        except sqlite3.Error:
+            pass
+    if not found:   # no profile manager: the profiles of profiles.ini
+        name, relative = None, True
+        for line in open(os.path.join(base, "profiles.ini")):
+            line = line.strip()
+            if line.startswith("["):
+                name, relative = None, True
+            elif line.startswith("Name="):
+                name = line[5:]
+            elif line.startswith("IsRelative="):
+                relative = line.endswith("1")
+            elif line.startswith("Path=") and name:
+                p = line[5:]
+                found.append({"name": name, "path": os.path.realpath(os.path.join(base, p) if relative else p),
+                              "colour": None})
+    seen, result = set(), []
+    for p in found:   # a profile can be listed twice (Mozilla bug 2007901): keep the first name
+        if p["path"] not in seen and os.path.isdir(p["path"]):
+            seen.add(p["path"])
+            p["open"] = running(p["path"])
+            result.append(p)
+    return result
+
+
+def last_choice():
+    try:
+        return json.load(open(STATE)).get("last", [])
+    except (OSError, ValueError):
+        return []
+
+
+# --- niri ---------------------------------------------------------------------------------------------------------
+
+def niri(request):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(os.environ["NIRI_SOCKET"])
+        s.sendall((json.dumps(request) + "\n").encode())
+        reply = json.loads(s.makefile().readline())
+    if "Err" in reply:
+        raise RuntimeError(reply["Err"])
+    return reply["Ok"]
+
+
+def action(name, **fields):
+    return niri({"Action": {name: fields}})
+
+
+def column(w):
+    """(workspace, column index) of a tiled window, or None."""
+    pos = (w.get("layout") or {}).get("pos_in_scrolling_layout")
+    if w.get("is_floating") or not pos:
+        return None
+    return (w["workspace_id"], pos[0])
+
+
+def firefox_windows(windows):
+    return [w for w in windows if w.get("app_id") == APP_ID and column(w)]
+
+
+def group_column(windows, exclude=None):
+    """The column with the most Firefox windows (the last focused one when two are even)."""
+    counts = {}
+    for w in firefox_windows(windows):
+        if w["id"] == exclude:
+            continue
+        c = column(w)
+        n, last = counts.get(c, (0, 0))
+        stamp = (w.get("focus_timestamp") or {}).get("secs", 0)
+        counts[c] = (n + 1, max(last, stamp))
+    return max(counts, key=counts.get) if counts else None
+
+
+def join(wid):
+    """Puts window wid in the Firefox column, as a tab."""
+    windows = niri("Windows")["Windows"]
+    me = next((w for w in windows if w["id"] == wid), None)
+    if not me or not column(me):
+        return
+    target = group_column(windows, exclude=wid)
+    if target is None or column(me) == target:
+        return
+    workspace, index = target
+    if me["workspace_id"] != workspace:
+        action("MoveWindowToWorkspace", window_id=wid, reference={"Id": workspace}, focus=True)
+        me = next(w for w in niri("Windows")["Windows"] if w["id"] == wid)
+    action("FocusWindow", id=wid)
+    mine = column(me)[1]
+    # right of the column; when this window's column sits left of it, taking it out moves the column one step left
+    action("MoveColumnToIndex", index=index if mine < index else index + 1)
+    action("ConsumeOrExpelWindowLeft", id=wid)
+    action("SetColumnDisplay", display="Tabbed")
+    action("FocusWindow", id=wid)
+
+
+def watch():
+    """Every new Firefox window (not floating) joins the Firefox column."""
+    known, pending = None, {}
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(os.environ["NIRI_SOCKET"])
+        s.sendall(b'"EventStream"\n')
+        stream = s.makefile()
+        stream.readline()   # {"Ok":"Handled"}
+        for line in stream:
+            event = json.loads(line)
+            if "WindowsChanged" in event:   # the first event: the windows already open
+                windows = event["WindowsChanged"]["windows"]
+                if known is None:
+                    known = {w["id"] for w in windows}
+                continue
+            if known is None:
+                continue
+            if "WindowOpenedOrChanged" in event:
+                w = event["WindowOpenedOrChanged"]["window"]
+                if w["id"] not in known:
+                    known.add(w["id"])
+                    if w.get("app_id") == APP_ID:
+                        pending[w["id"]] = time.monotonic()
+                if w["id"] in pending and column(w):
+                    del pending[w["id"]]
+                    try:
+                        join(w["id"])
+                    except (OSError, RuntimeError, KeyError, StopIteration) as e:
+                        print(f"window {w['id']}: {e}", file=sys.stderr, flush=True)
+            elif "WindowClosed" in event:
+                known.discard(event["WindowClosed"]["id"])
+                pending.pop(event["WindowClosed"]["id"], None)
+            # a window that never got a place in the columns (floating, a dialog) is forgotten after a while
+            for wid, since in list(pending.items()):
+                if time.monotonic() - since > 10:
+                    del pending[wid]
+
+
+def close():
+    focused = niri("FocusedWindow")["FocusedWindow"]
+    if not focused:
+        return
+    targets = [focused]
+    if focused.get("app_id") == APP_ID and column(focused):
+        targets = [w for w in firefox_windows(niri("Windows")["Windows"]) if column(w) == column(focused)]
+    for w in targets:
+        action("CloseWindow", id=w["id"])
+
+
+# --- opening ------------------------------------------------------------------------------------------------------
+
+def launch(path):
+    subprocess.Popen(["firefox", "--profile", path], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def open_profiles(names):
+    chosen = [p for p in profiles() if p["name"] in names]
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as f:
+        json.dump({"last": [p["name"] for p in chosen]}, f)
+    new = [p for p in chosen if not p["open"]]
+    for i, p in enumerate(new):
+        if i:
+            time.sleep(1.5)   # one at a time, so each window finds the column of the one before
+        launch(p["path"])
+    if not new and os.environ.get("NIRI_SOCKET"):   # all of them open already: show the column
+        windows = niri("Windows")["Windows"]
+        target = group_column(windows)
+        ff = [w for w in firefox_windows(windows) if column(w) == target]
+        if ff:
+            action("FocusWindow", id=ff[0]["id"])
+
+
+def main(args):
+    # Firefox gets the home folder by its real path, as from /usr/bin/firefox: with /home a symlink its profile
+    # manager registers a copy of every profile it opens (Mozilla bug 2007901)
+    os.environ["HOME"] = HOME
+    if not args:
+        if subprocess.run(["noctalia", "msg", "panel-open", PANEL], capture_output=True).returncode != 0:
+            os.execvp("firefox", ["firefox"])   # no Noctalia: plain Firefox
+        return 0
+    command = args[0]
+    if command == "profiles":
+        json.dump({"profiles": profiles(), "last": last_choice()}, sys.stdout)
+        print()
+    elif command == "open":
+        open_profiles(args[1:])
+    elif command == "close":
+        close()
+    elif command == "watch":
+        if not os.environ.get("NIRI_SOCKET"):
+            print("Not in niri: nothing to watch.")
+            return 0
+        watch()
+    elif command in ("-h", "--help", "help"):
+        print(__doc__.strip())
+    else:
+        os.execvp("firefox", ["firefox"] + args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

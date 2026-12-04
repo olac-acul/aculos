@@ -252,6 +252,25 @@ grep -q uBlock0 /usr/share/librewolf/distribution/policies.json
 grep -q floccus /etc/firefox/policies/policies.json
 grep -q floccus /usr/share/librewolf/distribution/policies.json
 
+### Firefox and LibreWolf start with the home folder by its real path (/var/home/..., /home is a symlink to it): with
+# the symlink in the path, the profile manager does not recognize a profile opened from its menu and registers a
+# copy of it every time (Mozilla bug 2007901). Fedora's /usr/bin/firefox is a script: one line at the top;
+# /usr/bin/librewolf, a symlink to the program, becomes a script that does the same.
+sed -i '1a HOME=$(realpath "$HOME" 2>/dev/null || echo "$HOME"); export HOME   # aculOs: Mozilla bug 2007901' /usr/bin/firefox
+grep -q 'bug 2007901' /usr/bin/firefox
+rm /usr/bin/librewolf
+cat > /usr/bin/librewolf <<'SH'
+#!/bin/sh
+# aculOs: home by its real path, for LibreWolf's profile manager (Mozilla bug 2007901)
+HOME=$(realpath "$HOME" 2>/dev/null || echo "$HOME"); export HOME
+exec /usr/share/librewolf/librewolf "$@"
+SH
+chmod 755 /usr/bin/librewolf
+# The Firefox entry of the launcher picks the profiles to open (aculos-firefox, a Noctalia panel); a web address
+# still goes straight to Firefox
+sed -i '0,/^Exec=firefox %u$/s//Exec=aculos-firefox %u/' /usr/share/applications/org.mozilla.firefox.desktop
+grep -q '^Exec=aculos-firefox %u$' /usr/share/applications/org.mozilla.firefox.desktop
+
 ### Chromium: new profiles use the GTK theme, so they follow the colors of the Noctalia themes (which color GTK).
 # The initial preferences are a file of the chromium package: only the key is added, the rest stays as Fedora's.
 python3 -I - <<'PY'
@@ -282,6 +301,8 @@ systemctl --global enable syncthing.service aculos-ntfy.service aculos-receive.s
 systemctl --global enable aculos-update-notify.service aculos-update-notify.path
 # Wi-Fi login pages (aculos portal): a notification offers to sign in
 systemctl --global enable aculos-portal-watch.service
+# Firefox profiles as tabs of one niri column (aculos-firefox)
+systemctl --global enable aculos-firefox-watch.service
 # nirius daemon, for the keys that go to an app's window and for the drop-down terminal
 systemctl --global enable niriusd.service
 # After an update the graphical login must work, or the previous image comes back (/usr/libexec/aculos/boot-check)

@@ -38,5 +38,16 @@
       "label": "Logo offset",
       "description": "Moves the logo down by this many pixels in the bar, to line it up with the digits of the bar's font (set by the aculOs themes: 0.8 for Terminus, one screen pixel at scale 1.25)."
     }
+  },
+  "firefox": {
+    "title": "Firefox",
+    "subtitle": "Which profiles do I open? They open side by side, as tabs of one column (Mod+Up/Down to switch, Mod+Q closes them all).",
+    "loading": "Loading the profiles…",
+    "none": "No Firefox profile found: start Firefox once.",
+    "open_already": "open",
+    "cancel": "Cancel",
+    "open": "Open",
+    "footer": "↑↓ select · Space or the number ticks · Enter opens · Esc closes",
+    "error": "Could not read the profiles (aculos-firefox profiles)"
   }
 }
