@@ -41,10 +41,13 @@ Noctalia settings are written with "noctalia msg config-set", into ~/.local/stat
 layer that wins over config.toml): every theme must list all the keys the other themes touch, so that switching
 is complete.
 """
+import contextlib
+import glob
 import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -222,23 +225,32 @@ BROWSERS = {
 
 
 def profiles(bases):
-    """Profile folders listed in profiles.ini."""
-    found = []
+    """Profile folders listed in profiles.ini and in the databases of Firefox's profile manager
+    (Profile Groups/*.sqlite: the profiles made from the profile menu are only there)."""
+    paths = []
     for base in bases:
         ini = os.path.join(base, "profiles.ini")
-        if not os.path.isfile(ini):
-            continue
-        relative = True
-        for line in open(ini):
-            line = line.strip()
-            if line.startswith("IsRelative="):
-                relative = line.endswith("1")
-            elif line.startswith("Path="):
-                p = line[5:]
-                p = os.path.join(base, p) if relative else p
-                if os.path.isdir(p):
-                    found.append(p)
-                relative = True
+        if os.path.isfile(ini):
+            relative = True
+            for line in open(ini):
+                line = line.strip()
+                if line.startswith("IsRelative="):
+                    relative = line.endswith("1")
+                elif line.startswith("Path="):
+                    p = line[5:]
+                    paths.append(os.path.join(base, p) if relative else p)
+                    relative = True
+        for db in glob.glob(os.path.join(base, "Profile Groups", "*.sqlite")):
+            try:
+                with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as c:
+                    paths += [os.path.join(base, p) for (p,) in c.execute("SELECT path FROM Profiles")]
+            except sqlite3.Error:
+                pass
+    found = []
+    for p in paths:   # the same profile can be listed more than once, also by different paths
+        p = os.path.realpath(p)
+        if os.path.isdir(p) and p not in found:
+            found.append(p)
     return found
 
 
