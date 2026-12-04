@@ -32,5 +32,11 @@
   },
   "widget": {
     "tooltip": "Click: control center · right click: every command and key (Mod+?) · middle click: launcher"
+  },
+  "settings": {
+    "logo_offset": {
+      "label": "Logo offset",
+      "description": "Moves the logo down by this many pixels in the bar, to line it up with the digits of the bar's font (set by the aculOs themes: 0.8 for Terminus, one screen pixel at scale 1.25)."
+    }
   }
 }

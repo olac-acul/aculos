@@ -32,8 +32,11 @@ color = "bold green"
 "shell.panel.transparency_mode" = "soft"
 "shell.panel.shadow" = false
 "bar.default.font_family" = "Terminus (TTF)"
-# digits 14 px high with this font (workspaces, clock), as tall as the aculOs logo at the start of the bar
-"bar.default.font_scale" = 1.5
+# digits 10 px high with this font (workspaces, clock); the aculOs logo at the start of the bar, a little taller, moves
+# down 0.8 px (one screen pixel at scale 1.25) to line up with them (a font places its digits its own way)
+"bar.default.scale" = 1.0
+"bar.default.font_scale" = 1.05
+"widget.aculos_logo.logo_offset" = 0.8
 "bar.default.background_opacity" = 1.0
 "bar.default.margin_ends" = 0
 "bar.default.margin_edge" = 0

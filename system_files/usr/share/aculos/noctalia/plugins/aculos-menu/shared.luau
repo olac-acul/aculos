@@ -31,10 +31,10 @@ cp -f "$d/logo-bar.svg" "$d/logo-$1-$2.svg" && printf %s "$d/logo-$1-$2.svg"]]
 local logoPath = nil
 local logoSlot = 0
 
--- The logo image, pixel: the size of one of its 35 x 7 pixels.
-function M.logo(pixel, key)
+-- The logo image, pixel: the size of one of its 35 x 7 pixels; shift: how far down to draw it (optional).
+function M.logo(pixel, key, shift)
   return ui.image({ key = key or "logo", path = logoPath or (noctalia.isDarkMode() and LOGO_DARK or LOGO_LIGHT),
-    width = 35 * pixel, height = 7 * pixel, fit = "contain" })
+    width = 35 * pixel, height = 7 * pixel, fit = "contain", translateY = shift or 0 })
 end
 
 -- Takes the latest themed logo; onDone() runs when it is there. who: a name for this entry's copies (widget, panel).

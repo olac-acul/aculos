@@ -37,3 +37,15 @@ include_in_global_search = true
 [[widget]]
 id = "logo"
 entry = "widget.luau"
+
+# Pixels (of the bar, before the screen's scale) to move the logo down so that it lines up with the digits: fonts
+# place their digits differently. The aculOs themes set it on the widget named aculos_logo in the Noctalia config
+# (widget.aculos_logo.logo_offset): 0.8 for Terminus (one screen pixel at scale 1.25), 0 for Adwaita Sans
+[[widget.setting]]
+key = "logo_offset"
+type = "double"
+label_key = "settings.logo_offset.label"
+description_key = "settings.logo_offset.description"
+default = 0.0
+min = 0.0
+max = 4.0

@@ -32,5 +32,11 @@
   },
   "widget": {
     "tooltip": "Clic: centro di controllo · clic destro: tutti i comandi e i tasti (Mod+?) · clic centrale: launcher"
+  },
+  "settings": {
+    "logo_offset": {
+      "label": "Spostamento del logo",
+      "description": "Abbassa il logo di questi pixel nella barra, per allinearlo alle cifre del font della barra (lo impostano i temi di aculOs: 0,8 per Terminus, un pixel dello schermo a scala 1,25)."
+    }
   }
 }

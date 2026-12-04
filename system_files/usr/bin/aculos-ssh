@@ -11,6 +11,7 @@ case "${1:-status}" in
     [ -n "$ip" ] || { echo "aculos-ssh: Tailscale has no IPv4: is the VPN down?" >&2; exit 1; }
     mkdir -p "$(dirname "$file")"
     printf '# Written by aculos-ssh on: sshd listens only on the VPN\nListenAddress %s\n' "$ip" > "$file"
+    systemctl start sshd-keygen.target   # the host keys, the first time (sshd -t needs them)
     sshd -t
     systemctl restart sshd.service
     echo "sshd is on at $ip:22 (keys only). To turn it off: aculos-ssh off"
