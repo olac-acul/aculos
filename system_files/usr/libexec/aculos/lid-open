@@ -1,0 +1,10 @@
+#!/bin/sh
+# Succeeds unless the lid is closed; a machine without a lid counts as open.
+# PAM (system-auth, from the aculos authselect profile) runs it through pam_exec right before pam_fprintd: with the
+# lid closed the reader cannot be reached, so sudo and polkit skip the fingerprint and ask for the password at once.
+# The reader itself stays connected, so the lock screen can use it as soon as the lid opens.
+for state in /proc/acpi/button/lid/*/state; do
+    [ -r "$state" ] || continue
+    grep -q closed "$state" && exit 1
+done
+exit 0

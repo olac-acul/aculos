@@ -170,8 +170,19 @@ matchpathcon /var/lib/noctalia-greeter /var/lib/noctalia-greeter/sync.toml || tr
 # service (the password of the Noctalia lock screen) use password-auth instead, which authselect leaves without
 # pam_fprintd: the greeter needs the password to unlock the keyring, and the lock screen asks fprintd for the
 # fingerprint directly, on its own.
-authselect enable-feature with-fingerprint
+# With the lid closed the reader cannot be reached: an "aculos" profile, the base one plus a check right before
+# pam_fprintd (pam_exec running /usr/libexec/aculos/lid-open), makes sudo and polkit skip the fingerprint then and ask
+# for the password at once. If the check cannot run, the fingerprint is skipped too: never a lockout.
+base=$(authselect current --raw | cut -d' ' -f1)
+features=$(authselect current --raw | cut -s -d' ' -f2-)
+authselect create-profile aculos -b "$base"
+sed -i -E 's|^(auth[[:space:]]+sufficient[[:space:]]+pam_fprintd\.so.*)$|auth        [success=ignore default=1]                   pam_exec.so quiet /usr/libexec/aculos/lid-open {include if "with-fingerprint"}\n\1|' \
+    /etc/authselect/custom/aculos/system-auth
+grep -q 'pam_exec.so quiet /usr/libexec/aculos/lid-open' /etc/authselect/custom/aculos/system-auth
+# shellcheck disable=SC2086  # one word per feature
+authselect select custom/aculos $features with-fingerprint --force --nobackup
 grep -q pam_fprintd /etc/authselect/system-auth
+grep -A1 'lid-open' /etc/authselect/system-auth | tail -n 1 | grep -q pam_fprintd
 if grep -q pam_fprintd /etc/authselect/password-auth; then echo "pam_fprintd in password-auth" >&2; exit 1; fi
 sed -E 's/^(auth[[:space:]]+substack[[:space:]]+)system-auth$/\1password-auth/' \
     /usr/lib/pam.d/greetd > /etc/pam.d/greetd
@@ -291,7 +302,6 @@ systemctl enable greetd.service
 systemctl enable aculos-greeter-setup.service
 systemctl enable tailscaled.service
 systemctl enable tuned.service tuned-ppd.service
-systemctl enable aculos-fingerprint-lid.service
 systemctl enable aculos-flathub.service
 systemctl enable aculos-snapper-home.service snapper-timeline.timer snapper-cleanup.timer
 systemctl disable thermald.service
