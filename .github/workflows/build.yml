@@ -28,6 +28,9 @@ jobs:
   build_push:
     name: Build and push image
     runs-on: ubuntu-26.04
+    # The signing key (SIGNING_SECRET) lives in the "firma" environment, which only the main branch may use: a workflow
+    # changed on another branch cannot read it (5/12/2026). Pull requests run without it (they do not sign anyway).
+    environment: ${{ github.event_name != 'pull_request' && 'firma' || '' }}
 
     permissions:
       contents: read
