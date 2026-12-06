@@ -5,7 +5,7 @@
 
 id = "aculos/menu"
 name = "aculOs menu"
-version = "2.2.0"
+version = "2.3.0"
 # 22 for the relative require of shared.luau, 33 for capture_keys with revealKey (arrow keys in the panel); held
 # keys repeat through our own timer (panel.luau), the host repeats need 57
 plugin_api = 33
@@ -36,6 +36,17 @@ height = 380
 placement = "floating"
 position = "center"
 capture_keys = ["up", "down", "space", "Return", "KP_Enter", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+# The disposable Fedora VMs of aculos-vm ("aculos-vm panel", the launcher entry): Up/Down, Enter opens, F2
+# renames; no letter keys, they would not reach the box for the name
+[[panel]]
+id = "vms"
+entry = "vms.luau"
+width = 640
+height = 460
+placement = "floating"
+position = "center"
+capture_keys = ["up", "down", "Return", "KP_Enter", "F2"]
 
 [[launcher_provider]]
 id = "menu"

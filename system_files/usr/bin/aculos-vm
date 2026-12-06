@@ -10,10 +10,12 @@ Usage: aculos-vm [list]                    the VMs: name, state, space used
        aculos-vm new [NAME] [--no-open]    a new VM over the newest base, then its window
        aculos-vm open NAME                 start it if needed and show its window (closing it shuts the VM down)
        aculos-vm duplicate NAME [NEW]      a copy of NAME, as it is now (paused for a moment if running)
+       aculos-vm rename NAME NEW           a new name for a VM that is off
        aculos-vm delete NAME...            shut down and delete
        aculos-vm stop NAME                 shut down (the VM stays)
        aculos-vm base                      install a new base disk (Fedora Workstation, unattended, ~15 minutes)
        aculos-vm list --json               the list for the menu: VMs, bases, whether a base exists
+       aculos-vm panel                     the "Virtual machines" panel of the aculOs menu (the launcher entry)
 
 Inside the VM the user is "fedora" (password "fedora"), logged in automatically. Files: ~/.local/share/aculos/vm
 (a btrfs subvolume of its own, left out of the home's snapshots); old bases are deleted once no VM uses them.
@@ -40,6 +42,7 @@ NS = "urn:x-aculos:vm"        # the metadata that marks the VMs made by this com
 MEMORY_MIB = 4096
 CPUS = 4
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+PANEL = "aculos/menu:vms"
 BUILD_NAME = "aculos-vm-base-build"
 
 
@@ -300,6 +303,30 @@ def cmd_duplicate(name, new=None):
     print(f"made {new}, a copy of {name}")
 
 
+def cmd_rename(name, new):
+    found = vms()
+    if name not in found:
+        die(f"no VM named '{name}'")
+    check_name(new)
+    if new in virsh("list", "--all", "--name").stdout.split():
+        die(f"a VM named '{new}' exists already")
+    if found[name]["state"] != "shut off":
+        die(f"{name} is on: close its window (or aculos-vm stop {name}), then rename it")
+    # Defined again under the new name with its disk renamed: the UEFI variables start afresh, as for a new VM
+    # (Fedora boots through the fallback loader)
+    src, dst = found[name]["disk"], os.path.join(DIR, f"{new}.qcow2")
+    if os.path.exists(dst):
+        die(f"{dst} exists already")
+    os.rename(src, dst)
+    try:
+        define(new, dst, found[name]["base"])
+    except SystemExit:
+        os.rename(dst, src)
+        raise
+    virsh("undefine", "--nvram", name)
+    print(f"renamed {name} to {new}")
+
+
 def cmd_delete(names):
     found = vms()
     for name in names:
@@ -403,10 +430,15 @@ def main(args):
         cmd_stop(rest[0])
     elif cmd == "duplicate" and 1 <= len(rest) <= 2:
         cmd_duplicate(*rest)
+    elif cmd == "rename" and len(rest) == 2:
+        cmd_rename(*rest)
     elif cmd == "delete" and rest:
         cmd_delete(rest)
     elif cmd == "base" and not rest:
         cmd_base()
+    elif cmd == "panel" and not rest:
+        if subprocess.run(["noctalia", "msg", "panel-open", PANEL], capture_output=True).returncode != 0:
+            die("the panel needs Noctalia; in a terminal: aculos-vm list, aculos-vm new")
     else:
         print(__doc__.strip(), file=sys.stderr)
         return 2

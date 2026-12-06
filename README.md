@@ -35,6 +35,9 @@ It is a personal project: choices follow one person's use and may change at any 
 - Tailscale, Syncthing, rootless Podman, snapshots of `/var/home` with snapper
 - `aculos-agent`: coding agents (pi, Claude Code, Codex) in a sandboxed container, with OpenSnitch asking before
   every outbound connection
+- `aculos-vm`: disposable Fedora Workstation VMs, made, duplicated, renamed and deleted in a second from the "Virtual
+  machines" panel (layers over one base installed unattended), with a shared clipboard and a shared folder; closing
+  the window shuts the VM down, all as your user (libvirt session mode)
 - Open source apps only (Claude Code, if used, runs only inside the agent box)
 
 ## Install
