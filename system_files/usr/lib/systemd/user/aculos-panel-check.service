@@ -1,0 +1,10 @@
+[Unit]
+Description=Notification when the laptop's built-in screen was left out at startup (switched on with the lid closed)
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aculos/panel-check
+
+[Install]
+WantedBy=graphical-session.target

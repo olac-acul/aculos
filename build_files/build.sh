@@ -316,6 +316,8 @@ systemctl enable virtqemud.socket virtnetworkd.socket virtstoraged.socket virtno
 # User services: they start only if the user has their configuration in ~/.config/aculos (see the units)
 systemctl --global enable syncthing.service aculos-ntfy.service aculos-receive.service kanshi.service
 systemctl --global enable aculos-update-notify.service aculos-update-notify.path
+# Laptop switched on with the lid closed: a notification that the built-in screen is missing until a reboot
+systemctl --global enable aculos-panel-check.service
 # Wi-Fi login pages (aculos portal): a notification offers to sign in
 systemctl --global enable aculos-portal-watch.service
 # Firefox profiles as tabs of one niri column (aculos-firefox)

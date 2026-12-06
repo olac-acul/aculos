@@ -1,0 +1,12 @@
+#!/bin/sh
+# At login, on a laptop: a notification when the built-in screen is missing.
+# Switched on with the lid closed (on a dock, for example), the panel has no power while the graphics driver starts:
+# i915 cannot read it ("failed to retrieve link info, disabling eDP" in the kernel log) and leaves it out until the
+# next boot, so opening the lid later shows nothing. There is no way to bring it back without a reboot.
+ls /proc/acpi/button/lid/*/state >/dev/null 2>&1 || exit 0   # no lid: not a laptop
+for connector in /sys/class/drm/card*-eDP-* /sys/class/drm/card*-LVDS-* /sys/class/drm/card*-DSI-*; do
+    [ -e "$connector" ] && exit 0
+done
+exec notify-send --app-name=aculOs --icon=/usr/share/icons/hicolor/scalable/apps/aculos-logo.svg --urgency=normal \
+    "Built-in screen not found" \
+    "The laptop was switched on with the lid closed, so the graphics driver left the built-in screen out until the next boot. Restart with the lid open (at least until the passphrase prompt) to get it back."
