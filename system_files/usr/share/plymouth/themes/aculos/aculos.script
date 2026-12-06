@@ -2,6 +2,13 @@
 // The logo is typed letter by letter, with a block cursor in front of it; then the cursor stays after the "s" and
 // blinks until the end. The password box (disk encryption) and messages appear below the logo.
 // refresh() runs 50 times a second: times below are in refresh ticks.
+//
+// Several screens: Plymouth puts them on one canvas as large as the widest and the tallest, each screen showing a
+// centred part of it (Window.GetX/GetY/GetWidth/GetHeight without an index describe the whole canvas). A screen can
+// arrive after the script has started (an external monitor on a dock comes up later than the laptop panel): the
+// canvas then grows, and sprites placed for the old one end up in the top left corner. So the positions are not
+// computed once: layout() places everything around the centre of the canvas, and refresh() runs it again whenever
+// the screens change.
 
 START = 25;    // ticks before the first letter (half a second)
 STEP = 15;     // ticks per letter (0.3 s: the whole name in about 2 s)
@@ -16,21 +23,91 @@ for (k = 0; k <= 6; k++)
 cursor_x[0] = 0; cursor_x[1] = 48; cursor_x[2] = 96; cursor_x[3] = 144;
 cursor_x[4] = 176; cursor_x[5] = 240; cursor_x[6] = 288;
 cursor_image = Image("cursor.png");
-
-// logo plus final cursor, centred a little above the middle of the screen
-group_width = cursor_x[6] + cursor_image.GetWidth();
-base_x = Window.GetX() + Window.GetWidth() / 2 - group_width / 2;
-base_y = Window.GetY() + Window.GetHeight() * 0.45 - logo_image[6].GetHeight() / 2;
+entry_image = Image("entry.png");
+bullet_image = Image("bullet.png");
+lock_image = Image("lock.png");
+group_width = cursor_x[6] + cursor_image.GetWidth();   // logo plus final cursor
+max_bullets = Math.Int((entry_image.GetWidth() - 24) / 14);
 
 logo = Sprite(logo_image[0]);
-logo.SetPosition(base_x, base_y, 1);
 cursor = Sprite(cursor_image);
-cursor.SetPosition(base_x, base_y + 16, 2);   // the cursor is as tall as the lowercase letters (rows 2-6)
+entry = Sprite(entry_image);
+entry.SetOpacity(0);
+lock = Sprite(lock_image);
+lock.SetOpacity(0);
+prompt = Sprite();
+prompt.SetOpacity(0);
+prompt_image = NULL;
+message = Sprite();
+message_image = NULL;
+for (i = 0; i < max_bullets; i++) {
+    bullet[i] = Sprite(bullet_image);
+    bullet[i].SetOpacity(0);
+}
 
 global.tick = 0;
 global.shown = 0;
 
+// Number of screens and height of the smallest one: vertical distances are taken from the smallest screen, so that
+// everything fits on each one.
+fun screen_count() {
+    n = 0;
+    while (Window.GetWidth(n)) n++;
+    return n;
+}
+
+fun smallest_height() {
+    h = Window.GetHeight();
+    for (i = 0; Window.GetHeight(i); i++)
+        if (Window.GetHeight(i) < h) h = Window.GetHeight(i);
+    return h;
+}
+
+// Places every sprite around the centre of the canvas, which is the centre of each screen.
+fun layout() {
+    global.layout_x = Window.GetX();
+    global.layout_y = Window.GetY();
+    global.layout_w = Window.GetWidth();
+    global.layout_h = Window.GetHeight();
+    global.layout_n = screen_count();
+
+    small_h = smallest_height();
+    centre_x = global.layout_x + global.layout_w / 2;
+    centre_y = global.layout_y + global.layout_h / 2;
+
+    // logo a little above the middle (45% of the smallest screen), password box at 60%, messages at 75%
+    global.base_x = centre_x - global.group_width / 2;
+    global.base_y = centre_y - small_h * 0.05 - global.logo_image[6].GetHeight() / 2;
+    global.logo.SetPosition(global.base_x, global.base_y, 1);
+    global.cursor.SetPosition(global.base_x + global.cursor_x[global.shown], global.base_y + 16, 2);   // as tall as the lowercase letters (rows 2-6)
+
+    global.entry_x = global.base_x;
+    global.entry_y = centre_y + small_h * 0.1;
+    global.entry.SetPosition(global.entry_x, global.entry_y, 3);
+    global.lock.SetPosition(global.entry_x - global.lock_image.GetWidth() - 12,
+                            global.entry_y + (global.entry_image.GetHeight() - global.lock_image.GetHeight()) / 2, 3);
+    for (i = 0; i < global.max_bullets; i++)
+        global.bullet[i].SetPosition(global.entry_x + 12 + i * 14,
+                                     global.entry_y + (global.entry_image.GetHeight() - global.bullet_image.GetHeight()) / 2, 4);
+    if (global.prompt_image)
+        global.prompt.SetPosition(centre_x - global.prompt_image.GetWidth() / 2,
+                                  global.entry_y - global.prompt_image.GetHeight() - 12, 3);
+
+    global.message_y = centre_y + small_h * 0.25;
+    if (global.message_image)
+        global.message.SetPosition(centre_x - global.message_image.GetWidth() / 2, global.message_y, 3);
+}
+layout();
+
+fun screens_changed() {
+    return Window.GetX() != global.layout_x || Window.GetY() != global.layout_y ||
+           Window.GetWidth() != global.layout_w || Window.GetHeight() != global.layout_h ||
+           screen_count() != global.layout_n;
+}
+
 fun refresh() {
+    if (screens_changed()) layout();
+
     global.tick++;
     k = Math.Int((global.tick - global.START) / global.STEP);
     if (global.tick < global.START) k = 0;
@@ -51,36 +128,17 @@ fun refresh() {
 Plymouth.SetRefreshFunction(refresh);
 
 // Password box: prompt text, square entry, one yellow square per typed character, a padlock on the left
-entry_image = Image("entry.png");
-bullet_image = Image("bullet.png");
-lock_image = Image("lock.png");
-entry_x = base_x;
-entry_y = Window.GetY() + Window.GetHeight() * 0.6;
-entry = Sprite(entry_image);
-entry.SetPosition(entry_x, entry_y, 3);
-entry.SetOpacity(0);
-lock = Sprite(lock_image);
-lock.SetPosition(entry_x - lock_image.GetWidth() - 12, entry_y + (entry_image.GetHeight() - lock_image.GetHeight()) / 2, 3);
-lock.SetOpacity(0);
-prompt = Sprite();
-prompt.SetOpacity(0);
-max_bullets = Math.Int((entry_image.GetWidth() - 24) / 14);
-
 fun show_dialog(text, bullets) {
     global.entry.SetOpacity(1);
     global.lock.SetOpacity(1);
-    prompt_image = Image.Text(text, 0.91, 0.91, 0.91);
-    global.prompt.SetImage(prompt_image);
-    global.prompt.SetPosition(Window.GetX() + Window.GetWidth() / 2 - prompt_image.GetWidth() / 2, global.entry_y - prompt_image.GetHeight() - 12, 3);
+    global.prompt_image = Image.Text(text, 0.91, 0.91, 0.91);
+    global.prompt.SetImage(global.prompt_image);
     global.prompt.SetOpacity(1);
     for (i = 0; i < global.max_bullets; i++) {
-        if (!global.bullet[i]) {
-            global.bullet[i] = Sprite(global.bullet_image);
-            global.bullet[i].SetPosition(global.entry_x + 12 + i * 14, global.entry_y + (global.entry_image.GetHeight() - global.bullet_image.GetHeight()) / 2, 4);
-        }
         if (i < bullets) global.bullet[i].SetOpacity(1);
         else global.bullet[i].SetOpacity(0);
     }
+    layout();
 }
 
 fun hide_dialog() {
@@ -88,7 +146,7 @@ fun hide_dialog() {
     global.lock.SetOpacity(0);
     global.prompt.SetOpacity(0);
     for (i = 0; i < global.max_bullets; i++)
-        if (global.bullet[i]) global.bullet[i].SetOpacity(0);
+        global.bullet[i].SetOpacity(0);
 }
 
 fun display_password(text, bullets) {
@@ -107,11 +165,9 @@ fun display_normal() {
 Plymouth.SetDisplayNormalFunction(display_normal);
 
 // Messages (for example during updates) under the logo
-message = Sprite();
-message.SetPosition(0, 0, 3);
 fun show_message(text) {
-    message_image = Image.Text(text, 0.6, 0.6, 0.6);
-    global.message.SetImage(message_image);
-    global.message.SetPosition(Window.GetX() + Window.GetWidth() / 2 - message_image.GetWidth() / 2, Window.GetY() + Window.GetHeight() * 0.75, 3);
+    global.message_image = Image.Text(text, 0.6, 0.6, 0.6);
+    global.message.SetImage(global.message_image);
+    layout();
 }
 Plymouth.SetMessageFunction(show_message);
