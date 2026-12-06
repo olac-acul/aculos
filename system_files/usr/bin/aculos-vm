@@ -1,0 +1,420 @@
+#!/usr/bin/python3 -I
+"""aculos-vm: disposable Fedora virtual machines, made in seconds as layers over one base disk.
+
+A VM is a small copy-on-write layer over a base disk with Fedora Workstation installed once ("base"). Making one,
+duplicating it or deleting it takes a second; GNOME is ready about 20 seconds after the start. Everything runs as
+your user (libvirt's qemu:///session), no root needed. Each VM shares the clipboard with your desktop (SPICE) and
+sees your folder ~/VM as ~/Host. Closing the window of a VM shuts it down; it stays in the list until you delete it.
+
+Usage: aculos-vm [list]                    the VMs: name, state, space used
+       aculos-vm new [NAME] [--no-open]    a new VM over the newest base, then its window
+       aculos-vm open NAME                 start it if needed and show its window (closing it shuts the VM down)
+       aculos-vm duplicate NAME [NEW]      a copy of NAME, as it is now (paused for a moment if running)
+       aculos-vm delete NAME...            shut down and delete
+       aculos-vm stop NAME                 shut down (the VM stays)
+       aculos-vm base                      install a new base disk (Fedora Workstation, unattended, ~15 minutes)
+       aculos-vm list --json               the list for the menu: VMs, bases, whether a base exists
+
+Inside the VM the user is "fedora" (password "fedora"), logged in automatically. Files: ~/.local/share/aculos/vm
+(a btrfs subvolume of its own, left out of the home's snapshots); old bases are deleted once no VM uses them.
+"""
+import datetime
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape, quoteattr
+
+URI = "qemu:///session"
+HOME = os.path.expanduser("~")
+DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "aculos", "vm")
+SHARE = os.path.join(HOME, "VM")
+KICKSTART = "/usr/share/aculos/vm/fedora-vm.ks"
+NS = "urn:x-aculos:vm"        # the metadata that marks the VMs made by this command
+MEMORY_MIB = 4096
+CPUS = 4
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+BUILD_NAME = "aculos-vm-base-build"
+
+
+def die(message):
+    print(f"aculos-vm: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def virsh(*args, check=True, capture=True):
+    r = subprocess.run(["virsh", "--connect", URI, *args], capture_output=capture, text=True)
+    if check and r.returncode != 0:
+        die(f"virsh {' '.join(args)}: {(r.stderr or r.stdout).strip()}")
+    return r
+
+
+# --- the VMs ----------------------------------------------------------------------------------------------------
+
+def vms():
+    """{name: {"state", "disk", "base"}} of the VMs made by aculos-vm."""
+    found = {}
+    names = virsh("list", "--all", "--name").stdout.split()
+    for name in names:
+        r = virsh("metadata", name, NS, check=False)
+        if r.returncode != 0 or "<vm" not in r.stdout:
+            continue
+        meta = ET.fromstring(r.stdout.strip())
+        found[name] = {"state": virsh("domstate", name).stdout.strip(), "disk": meta.get("disk", ""),
+                       "base": meta.get("base", "")}
+    return found
+
+
+def bases():
+    return sorted(glob.glob(os.path.join(DIR, "base-*.qcow2")))
+
+
+def newest_base():
+    ready = [b for b in bases() if not os.access(b, os.W_OK)]   # read-only: finished installing
+    if not ready:
+        die("no base disk yet: make one with 'aculos-vm base' (about 15 minutes, unattended)")
+    return ready[-1]
+
+
+def size(path):
+    try:
+        return os.stat(path).st_blocks * 512
+    except OSError:
+        return 0
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def check_name(name):
+    if not NAME_RE.match(name):
+        die(f"'{name}': use letters, digits, '-', '_' and '.' (up to 63)")
+
+
+def free_name(prefix="fedora"):
+    taken = set(virsh("list", "--all", "--name").stdout.split())
+    n = 1
+    while f"{prefix}-{n}" in taken or os.path.exists(os.path.join(DIR, f"{prefix}-{n}.qcow2")):
+        n += 1
+    return f"{prefix}-{n}"
+
+
+def idmap():
+    """virtiofs id mapping: the VM's user "fedora" (1000) is you on the host; its other ids go to your subordinate
+    ids (/etc/subuid, /etc/subgid). Without subordinate ids there is no mapping and the folder shows as root's."""
+    def range_of(path):
+        user = os.environ.get("USER") or ""
+        try:
+            for line in open(path):
+                name, start, count = line.strip().split(":")
+                if name in (user, str(os.getuid())):
+                    return int(start), int(count)
+        except (OSError, ValueError):
+            pass
+        return None
+    lines = []
+    for kind, path, own in (("uid", "/etc/subuid", os.getuid()), ("gid", "/etc/subgid", os.getgid())):
+        r = range_of(path)
+        if not r or r[1] < 65536:
+            return ""
+        start, _ = r
+        lines += [f"<{kind} start='0' target='{start}' count='1000'/>",
+                  f"<{kind} start='1000' target='{own}' count='1'/>",
+                  f"<{kind} start='1001' target='{start + 1000}' count='64535'/>"]
+    return "<idmap>" + "".join(lines) + "</idmap>"
+
+
+def domain_xml(name, disk, base):
+    return f"""<domain type='kvm'>
+  <name>{escape(name)}</name>
+  <uuid>{uuid.uuid4()}</uuid>
+  <title>{escape(name)} (aculos-vm)</title>
+  <metadata><aculos:vm xmlns:aculos='{NS}' disk={quoteattr(disk)} base={quoteattr(base)}/></metadata>
+  <memory unit='MiB'>{MEMORY_MIB}</memory>
+  <vcpu>{CPUS}</vcpu>
+  <memoryBacking><source type='memfd'/><access mode='shared'/></memoryBacking>
+  <os firmware='efi'><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os>
+  <features><acpi/><apic/></features>
+  <cpu mode='host-passthrough'/>
+  <clock offset='utc'/>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+  <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' discard='unmap'/>
+      <source file={quoteattr(disk)}/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <filesystem type='mount' accessmode='passthrough'>
+      <driver type='virtiofs'/>
+      {idmap()}
+      <source dir={quoteattr(SHARE)}/>
+      <target dir='host'/>
+    </filesystem>
+    <interface type='user'><backend type='passt'/><model type='virtio'/></interface>
+    <controller type='usb' model='qemu-xhci'/>
+    <input type='tablet' bus='usb'/>
+    <channel type='spicevmc'><target type='virtio' name='com.redhat.spice.0'/></channel>
+    <channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>
+    <graphics type='spice'><listen type='none'/></graphics>
+    <video><model type='virtio' heads='1'/></video>
+    <sound model='ich9'/>
+    <audio id='1' type='spice'/>
+    <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
+    <memballoon model='virtio'/>
+  </devices>
+</domain>
+"""
+
+
+def define(name, disk, base):
+    os.makedirs(SHARE, exist_ok=True)
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"aculos-vm-{name}.xml")
+    with open(path, "w") as f:
+        f.write(domain_xml(name, disk, base))
+    try:
+        virsh("define", path)
+    finally:
+        os.remove(path)
+
+
+def prune_bases():
+    """Deletes the bases no VM uses any more, except the newest one."""
+    used = {v["base"] for v in vms().values()}
+    ready = [b for b in bases() if not os.access(b, os.W_OK)]
+    for b in ready[:-1]:
+        if b not in used:
+            os.chmod(b, 0o644)
+            os.remove(b)
+            print(f"deleted the old base {os.path.basename(b)}")
+
+
+# --- commands ---------------------------------------------------------------------------------------------------
+
+def cmd_list(as_json=False):
+    found = vms()
+    if as_json:
+        json.dump({"vms": [{"name": n, "state": v["state"], "running": v["state"] == "running",
+                            "size": human(size(v["disk"]))} for n, v in sorted(found.items())],
+                   "base": bool([b for b in bases() if not os.access(b, os.W_OK)]),
+                   "building": BUILD_NAME in virsh("list", "--name").stdout.split()}, sys.stdout)
+        print()
+        return
+    if not found:
+        print("No VMs. Make one with: aculos-vm new" if bases() else "No base yet. Make one with: aculos-vm base")
+    for name, v in sorted(found.items()):
+        print(f"  {name:<20} {v['state']:<10} {human(size(v['disk']))}")
+
+
+def cmd_new(name=None, show=True):
+    name = name or free_name()
+    check_name(name)
+    if name in virsh("list", "--all", "--name").stdout.split():
+        die(f"a VM named '{name}' exists already")
+    base = newest_base()
+    disk = os.path.join(DIR, f"{name}.qcow2")
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk], check=True)
+    try:
+        define(name, disk, base)
+    except SystemExit:
+        os.remove(disk)
+        raise
+    print(f"made {name}")
+    if show:
+        cmd_open(name)
+
+
+def quiet_viewer():
+    # Closing the window is how a VM is switched off, so virt-viewer's "close the session?" question goes;
+    # an ask-quit the person set themselves wins (GKeyFile merges a repeated group)
+    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "virt-viewer", "settings")
+    try:
+        with open(config) as f:
+            if re.search(r"^\s*ask-quit\s*=", f.read(), re.M):
+                return
+    except FileNotFoundError:
+        pass
+    os.makedirs(os.path.dirname(config), exist_ok=True)
+    with open(config, "a") as f:
+        f.write("\n[virt-viewer]\nask-quit=false\n")
+
+
+def cmd_open(name):
+    found = vms()
+    if name not in found:
+        die(f"no VM named '{name}' (see aculos-vm list)")
+    if found[name]["state"] != "running":
+        virsh("start", name)
+    # The window (--attach: the display has no network port, libvirt hands the socket to virt-viewer);
+    # when it closes the VM shuts down, and when the VM stops the window closes
+    quiet_viewer()
+    started = time.monotonic()
+    viewer =subprocess.Popen(["virt-viewer", "--connect", URI, "--attach", "--wait", "--reconnect", name],
+                              stdin=subprocess.DEVNULL)
+    while viewer.poll() is None:
+        time.sleep(1)
+        if virsh("domstate", name, check=False).stdout.strip() in ("shut off", "crashed"):
+            viewer.terminate()
+            return
+    if viewer.returncode != 0 and time.monotonic() - started < 5:
+        die(f"the window of {name} did not open (virt-viewer exited with {viewer.returncode}); the VM keeps running")
+    if virsh("domstate", name, check=False).stdout.strip() == "running":
+        virsh("shutdown", name, check=False)
+
+
+def cmd_stop(name):
+    if name not in vms():
+        die(f"no VM named '{name}'")
+    virsh("shutdown", name, check=False)
+
+
+def cmd_duplicate(name, new=None):
+    found = vms()
+    if name not in found:
+        die(f"no VM named '{name}'")
+    new = new or free_name(re.sub(r"-\d+$", "", name))
+    check_name(new)
+    if new in virsh("list", "--all", "--name").stdout.split():
+        die(f"a VM named '{new}' exists already")
+    src, dst = found[name]["disk"], os.path.join(DIR, f"{new}.qcow2")
+    running = found[name]["state"] == "running"
+    if running:
+        virsh("suspend", name)   # a consistent copy: the disk does not change while it is copied
+    try:
+        subprocess.run(["cp", "--reflink=auto", "--sparse=always", src, dst], check=True)
+    finally:
+        if running:
+            virsh("resume", name)
+    define(new, dst, found[name]["base"])
+    print(f"made {new}, a copy of {name}")
+
+
+def cmd_delete(names):
+    found = vms()
+    for name in names:
+        if name not in found:
+            die(f"no VM named '{name}'")
+    for name in names:
+        if found[name]["state"] != "shut off":
+            virsh("destroy", name, check=False)
+        virsh("undefine", "--nvram", name)
+        try:
+            os.remove(found[name]["disk"])
+        except FileNotFoundError:
+            pass
+        print(f"deleted {name}")
+    prune_bases()
+
+
+def prepare_dir():
+    """Its own btrfs subvolume (the home's snapshots leave it out), without copy-on-write as fits VM disks."""
+    if os.path.isdir(DIR):
+        return
+    os.makedirs(os.path.dirname(DIR), exist_ok=True)
+    if subprocess.run(["btrfs", "subvolume", "create", DIR], capture_output=True).returncode != 0:
+        os.makedirs(DIR)
+        return
+    # the home's zstd compression is inherited, and compression excludes no-copy-on-write
+    subprocess.run(["btrfs", "property", "set", DIR, "compression", ""], capture_output=True)
+    subprocess.run(["chattr", "+C", DIR], capture_output=True)
+
+
+def release():
+    for line in open("/etc/os-release"):
+        if line.startswith("VERSION_ID="):
+            return line.split("=", 1)[1].strip().strip('"')
+    die("cannot read the Fedora release from /etc/os-release")
+
+
+def mirror(rel):
+    """One mirror for the whole install: the redirector picks a different one for each file, and some lag behind."""
+    url = f"https://download.fedoraproject.org/pub/fedora/linux/releases/{rel}/Everything/x86_64/os/.treeinfo"
+    for _ in range(5):
+        r = subprocess.run(["curl", "-sSfL", "--max-time", "30", "-o", "/dev/null", "-w", "%{url_effective}", url],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.endswith(".treeinfo"):
+            return r.stdout[:-len(".treeinfo")]
+        time.sleep(3)
+    die("no Fedora mirror answers (is the network up?)")
+
+
+def cmd_base():
+    if BUILD_NAME in virsh("list", "--all", "--name").stdout.split():
+        die(f"a base is being installed already (virsh --connect {URI} console {BUILD_NAME} to watch it)")
+    prepare_dir()
+    rel = release()
+    base = os.path.join(DIR, f"base-{datetime.date.today():%Y%m%d}.qcow2")
+    n = 1
+    while os.path.exists(base):
+        n += 1
+        base = os.path.join(DIR, f"base-{datetime.date.today():%Y%m%d}-{n}.qcow2")
+    tree = mirror(rel)
+    ks_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "fedora-vm.ks")
+    with open(KICKSTART) as f, open(ks_path, "w") as out:
+        out.write(f.read().replace("@RELEASE@", rel).replace("@TREE@", tree))
+    print(f"Installing Fedora {rel} Workstation into {base}, from {tree}")
+    print("Unattended, about 15 minutes; the VMs will start from it. Ctrl+C stops it.")
+    started = time.time()
+    r = subprocess.run(["virt-install", "--connect", URI, "--name", BUILD_NAME, "--osinfo", "detect=on,require=off",
+                        "--memory", str(MEMORY_MIB), "--vcpus", str(CPUS), "--boot", "uefi",
+                        "--disk", f"path={base},size=40,format=qcow2,bus=virtio",
+                        "--network", "user,backend.type=passt,model=virtio",
+                        "--location", tree, "--initrd-inject", ks_path,
+                        "--extra-args", "inst.ks=file:/fedora-vm.ks console=ttyS0",
+                        "--graphics", "none", "--noautoconsole", "--noreboot", "--wait", "-1"])
+    os.remove(ks_path)
+    if BUILD_NAME in virsh("list", "--all", "--name").stdout.split():
+        virsh("destroy", BUILD_NAME, check=False)
+        virsh("undefine", "--nvram", BUILD_NAME, check=False)
+    if r.returncode != 0:
+        if os.path.exists(base):
+            os.remove(base)
+        die("the installation failed (see above); nothing was kept")
+    os.chmod(base, 0o444)   # read-only: the VMs only add layers over it
+    print(f"Base ready in {(time.time() - started) / 60:.0f} minutes: {os.path.basename(base)}, "
+          f"{human(size(base))}. New VMs start from it.")
+    prune_bases()
+
+
+def main(args):
+    if not args or args[0] == "list":
+        return cmd_list("--json" in args)
+    cmd, rest = args[0], args[1:]
+    show = "--no-open" not in rest            # new: make it without opening its window
+    rest = [a for a in rest if a != "--no-open"]
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+    elif cmd == "new" and len(rest) <= 1:
+        cmd_new(rest[0] if rest else None, show=show)
+    elif cmd == "open" and len(rest) == 1:
+        cmd_open(rest[0])
+    elif cmd == "stop" and len(rest) == 1:
+        cmd_stop(rest[0])
+    elif cmd == "duplicate" and 1 <= len(rest) <= 2:
+        cmd_duplicate(*rest)
+    elif cmd == "delete" and rest:
+        cmd_delete(rest)
+    elif cmd == "base" and not rest:
+        cmd_base()
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)   # messages in order with the ones of virt-install, also in a log
+    if not shutil.which("virsh"):
+        die("libvirt is not installed")
+    sys.exit(main(sys.argv[1:]) or 0)
