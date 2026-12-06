@@ -299,8 +299,10 @@ grep -q '^SHELL=/usr/bin/zsh$' /etc/default/useradd
 
 ### Firewall: sshd is reached only through the VPN (zone "vpn", tailscale0, see zones/vpn.xml). The zone of Wi-Fi and
 ### wired networks ("public") keeps port 22 closed, also while aculos-ssh has sshd on.
-firewall-offline-cmd --zone=public --remove-service=ssh
-if firewall-offline-cmd --zone=public --query-service=ssh; then echo "ssh still open in the public zone" >&2; exit 1; fi
+sed '/<service name="ssh"\/>/d' /usr/lib/firewalld/zones/public.xml > /etc/firewalld/zones/public.xml
+grep -q '<service name="dhcpv6-client"/>' /etc/firewalld/zones/public.xml
+if grep -q 'name="ssh"' /etc/firewalld/zones/public.xml; then echo "ssh still open in the public zone" >&2; exit 1; fi
+firewall-offline-cmd --check-config
 
 ### System services
 systemctl enable greetd.service
