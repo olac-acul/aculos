@@ -1,17 +1,18 @@
 #!/bin/bash
 # aculos-try: tries a program without changing the image, choosing the right way for it:
+#   a downloaded .rpm file (./name.rpm)     -> "sudo dnf install --transient": gone at the next reboot
 #   a Flathub app ID (org.gimp.GIMP)        -> Flatpak, until "flatpak uninstall"
 #   a package in Fedora's repositories      -> "sudo dnf install --transient": gone at the next reboot
 #   a tool known to mise (CLIs, runtimes)    -> "mise use -g", until "mise unuse -g"
 #   anything else (AUR, other distributions) -> a hint for distrobox
 # If the trial goes well, the package belongs in the image.
-# Usage: aculos try <name>            show the choice and ask before installing
-#        aculos try --check <name>    only show the choice
+# Usage: aculos try <name or file>            show the choice and ask before installing
+#        aculos try --check <name or file>    only show the choice
 set -euo pipefail
 
 check=0
 [ "${1:-}" = --check ] && { check=1; shift; }
-[ $# -eq 1 ] || { echo "Usage: aculos try [--check] <name or Flathub app ID>" >&2; exit 2; }
+[ $# -eq 1 ] || { echo "Usage: aculos try [--check] <name, Flathub app ID or .rpm file>" >&2; exit 2; }
 name=$1
 
 confirm() {   # confirm COMMAND...: show it, ask, run it
@@ -21,6 +22,31 @@ confirm() {   # confirm COMMAND...: show it, ask, run it
     [[ ${answer:-y} =~ ^[YySs] ]] || exit 0
     exec "$@"
 }
+
+# A downloaded package. Checked first: a file name like "Some.App-1.0-1.x86_64.rpm" looks like a Flathub app ID,
+# and "rpm -q" given a file reads the file and succeeds even when the package is not installed.
+if [[ ${name,,} == *.rpm ]]; then
+    [ -f "$name" ] || { echo "$name: file not found." >&2; exit 1; }
+    file=$(realpath "$name")   # a path with a slash, or dnf looks for a package with that name
+    info() { rpm -qp "$@" "$file" 2>/dev/null; }   # 2>/dev/null: rpm warns about packages signed with unknown keys
+    package=$(info --qf '%{NAME}') || { echo "$name: not a readable rpm package." >&2; exit 1; }
+    nevra=$(info --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}')
+    if installed=$(rpm -q "$package" 2>/dev/null); then
+        if [ "$installed" = "$nevra" ]; then
+            echo "$nevra is already installed."
+            exit 0
+        fi
+        echo "Installed: $installed. This file: $nevra."
+    fi
+    echo "$name: package $package ($(info --qf '%{LICENSE}') license), installed until the next reboot."
+    # how to start it, from the files the package installs
+    info -l | sed -n -e 's|^/usr/share/applications/\(.*\)\.desktop$|  launcher: \1|p' -e 's|^/usr/bin/\(.*\)$|  command: \1|p'
+    confirm sudo dnf install --transient "$file"
+fi
+if [[ $name == */* || ${name,,} =~ \.(appimage|deb|flatpak|flatpakref|zip|tar\.[a-z0-9]+)$ ]]; then
+    echo "$name: aculos try installs .rpm files; for other files (AppImage, .deb, .flatpakref...) see distrobox or Flatpak." >&2
+    exit 1
+fi
 
 if [[ $name =~ ^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$ ]]; then
     if flatpak info "$name" >/dev/null 2>&1; then
