@@ -297,6 +297,11 @@ grep -q '"system_theme": 1' /etc/chromium/master_preferences
 sed -i 's|^SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd
 grep -q '^SHELL=/usr/bin/zsh$' /etc/default/useradd
 
+### Firewall: sshd is reached only through the VPN (zone "vpn", tailscale0, see zones/vpn.xml). The zone of Wi-Fi and
+### wired networks ("public") keeps port 22 closed, also while aculos-ssh has sshd on.
+firewall-offline-cmd --zone=public --remove-service=ssh
+if firewall-offline-cmd --zone=public --query-service=ssh; then echo "ssh still open in the public zone" >&2; exit 1; fi
+
 ### System services
 systemctl enable greetd.service
 systemctl enable aculos-greeter-setup.service

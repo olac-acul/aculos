@@ -4,6 +4,9 @@
 # sshd_config.d/40-aculos.conf); the listen address lives in /run, so nothing is left after a reboot. sudo stays protected by the password.
 set -euo pipefail
 file=/run/aculos-ssh/listen.conf
+
+# Local addresses sshd listens on, one per line ("<VPN address>:22", "0.0.0.0:22", "[::]:22")
+listening() { ss -Hltn 'sport = :22' | awk '{print $4}'; }
 case "${1:-status}" in
   on)
     [ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
@@ -11,9 +14,19 @@ case "${1:-status}" in
     [ -n "$ip" ] || { echo "aculos-ssh: Tailscale has no IPv4: is the VPN down?" >&2; exit 1; }
     mkdir -p "$(dirname "$file")"
     printf '# Written by aculos-ssh on: sshd listens only on the VPN\nListenAddress %s\n' "$ip" > "$file"
+    # Created under /run the file gets var_run_t, which sshd (sshd_t) may not read: it would skip the Include and
+    # listen on every interface. etc_t is the label of the rest of its configuration.
+    chcon -R -t etc_t "$(dirname "$file")"
     systemctl start sshd-keygen.target   # the host keys, the first time (sshd -t needs them)
     sshd -t
     systemctl restart sshd.service
+    # sshd -t runs outside SELinux confinement, so check what the real sshd does: only the VPN, or off again
+    addresses="$(listening | paste -sd ' ')"
+    if [ "$addresses" != "$ip:22" ]; then
+      systemctl stop sshd.service
+      echo "aculos-ssh: sshd was listening on ${addresses:-nothing} instead of only $ip:22: turned off." >&2
+      exit 1
+    fi
     echo "sshd is on at $ip:22 (keys only). To turn it off: aculos-ssh off"
     ;;
   off)
@@ -23,7 +36,7 @@ case "${1:-status}" in
     echo "sshd is off."
     ;;
   status)
-    if systemctl is-active --quiet sshd.service; then echo "sshd is on: $(grep -h ListenAddress "$file" 2>/dev/null || echo 'on all interfaces')"; else echo "sshd is off."; fi
+    if systemctl is-active --quiet sshd.service; then echo "sshd is on, listening on: $(listening | paste -sd ' ')"; else echo "sshd is off."; fi
     ;;
   *) echo "Usage: aculos-ssh on|off|status" >&2; exit 2 ;;
 esac
