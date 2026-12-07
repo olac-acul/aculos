@@ -2,10 +2,13 @@
 # aculos-update: updates the system image and the Flatpak apps now, instead of waiting for the daily timers.
 # The new image is staged and becomes active at the next reboot: nothing running is restarted.
 # Usage: aculos update            stage the latest image and update the Flatpak apps (asks for the password)
+#        aculos update --reboot   the same, then restart into the new image at once if there is one: a soft
+#                                 reboot (only userspace restarts: no firmware, no LUKS passphrase) when the kernel,
+#                                 initramfs and kernel arguments stay the same, a full reboot otherwise
 #        aculos update status     show the running image and whether an update is waiting for a reboot
 #        aculos update changes    the packages that change with the update waiting for a reboot
 #        aculos update retry      forget the images the boot check rejected, then update (see
-#                                 /usr/libexec/aculos/boot-check)
+#                                 /usr/libexec/aculos/boot-check); "retry --reboot" works too
 set -euo pipefail
 
 BOOT_CHECK=/var/lib/aculos/boot-check
@@ -48,29 +51,45 @@ print(next(x["checksum"] for x in d if x["booted"]), staged)
     rpm-ostree db diff "$booted" "$staged" | sed '1,2d'
 }
 
-upgrade() {
-    echo "== System image"
-    sudo bootc upgrade
-    echo
+usage() {
+    echo "Usage: aculos update [--reboot] | status | changes | retry [--reboot]" >&2
+    exit 2
+}
+
+upgrade() {   # upgrade [--reboot]
+    # Flatpak first: with --reboot, bootc restarts the system as soon as the new image is staged.
     echo "== Flatpak apps"
     sudo flatpak update --system --noninteractive
     if flatpak remotes --user --columns=name | grep -q .; then
         flatpak update --user --noninteractive
     fi
     echo
+    echo "== System image"
+    if [ "${1:-}" = --reboot ]; then
+        echo "If there is a new image, the system restarts as soon as it is ready: save your work first."
+        # restarts only when the image changed; "auto" falls back to a full reboot when a soft one is not possible
+        sudo bootc upgrade --apply --soft-reboot=auto
+    else
+        sudo bootc upgrade
+    fi
+    echo
     status
 }
 
+reboot=
+args=()
+for arg in "$@"; do
+    if [ "$arg" = --reboot ]; then reboot=--reboot; else args+=("$arg"); fi
+done
+set -- "${args[@]}"
+[ $# -le 1 ] || usage
 case "${1:-}" in
-    status) status ;;
-    changes) changes ;;
+    status) [ -z "$reboot" ] || usage; status ;;
+    changes) [ -z "$reboot" ] || usage; changes ;;
     retry)
         sudo rm -f "$BOOT_CHECK/bad" "$BOOT_CHECK/rollback.json"
-        upgrade
+        upgrade $reboot
         ;;
-    "") upgrade ;;
-    *)
-        echo "Usage: aculos update [status|changes|retry]" >&2
-        exit 2
-        ;;
+    "") upgrade $reboot ;;
+    *) usage ;;
 esac

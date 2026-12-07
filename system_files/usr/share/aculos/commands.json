@@ -7,6 +7,7 @@
       "glyph": "settings",
       "entries": [
         { "title": "Update now", "command": "aculos update", "action": "hold" },
+        { "title": "Update and restart", "command": "aculos update --reboot", "action": "hold" },
         { "title": "Update status", "command": "aculos update status", "action": "notify" },
         { "title": "What the waiting update changes", "command": "aculos update changes", "action": "hold" },
         { "title": "Health check", "command": "aculos doctor", "action": "hold" },
