@@ -6,7 +6,9 @@ kanshi applies the saved layout again whenever the same set of screens is connec
 
 Usage:
   aculos-display list            profiles, which ones fit the connected screens, which one is active
-  aculos-display save <name>     save the current layout as profile <name> and make it active
+  aculos-display save <name> [--exec <command>]...
+                                 save the current layout as profile <name> and make it active; each --exec adds a
+                                 shell command that kanshi runs whenever it applies the profile (one line each)
   aculos-display switch [<name>] activate <name>; without a name, the next profile that fits the connected screens
   aculos-display remove <name>   delete profile <name>
 
@@ -189,14 +191,14 @@ def cmd_list():
         print(f"  {name:<20} {', '.join(crits)}" + (f"  [{', '.join(marks)}]" if marks else ""))
 
 
-def cmd_save(name):
+def cmd_save(name, commands):
     outputs = connected_outputs()
     if not any(o.get("logical") for o in outputs):
         die("no screen is on: nothing to save")
     ensure_config()
     path = os.path.join(PROFILES_DIR, f"{name}.conf")
     lines = [f"# Saved by aculos-display. Screens: {', '.join(o['name'] for o in outputs)}",
-             f"profile {name} {{"] + [output_line(o) for o in outputs] + ["}", ""]
+             f"profile {name} {{"] + [output_line(o) for o in outputs] + [f"\texec {c}" for c in commands] + ["}", ""]
     with open(path, "w") as f:
         f.write("\n".join(lines))
     print(f"Saved {path}")
@@ -231,7 +233,15 @@ def cmd_remove(name):
 
 
 def main():
-    args = sys.argv[1:]
+    args, commands = [], []
+    argv = iter(sys.argv[1:])
+    for arg in argv:
+        if arg == "--exec":
+            commands.append(next(argv, None))
+        elif arg.startswith("--exec="):
+            commands.append(arg[len("--exec="):])
+        else:
+            args.append(arg)
     command = args[0] if args else ""
     name = args[1] if len(args) > 1 else None
     if len(args) > 2 or command not in ("list", "save", "switch", "remove") or (command == "list" and name):
@@ -241,7 +251,11 @@ def main():
         die("profile names use letters, digits, '-' and '_'")
     if command in ("save", "remove") and not name:
         die(f"'{command}' needs a profile name")
-    {"list": cmd_list, "save": lambda: cmd_save(name), "switch": lambda: cmd_switch(name),
+    if commands and command != "save":
+        die("--exec goes with 'save'")
+    if any(not c or not c.strip() or "\n" in c or "\r" in c for c in commands):
+        die("--exec needs a command on one line")
+    {"list": cmd_list, "save": lambda: cmd_save(name, [c.strip() for c in commands]), "switch": lambda: cmd_switch(name),
      "remove": lambda: cmd_remove(name)}[command]()
 
 
