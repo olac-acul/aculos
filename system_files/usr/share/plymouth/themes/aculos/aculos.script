@@ -1,6 +1,7 @@
 // aculOs boot splash (Plymouth script plugin).
 // The logo is typed letter by letter, with a block cursor in front of it; then the cursor stays after the "s" and
-// blinks until the end. The password box (disk encryption) and messages appear below the logo.
+// blinks. The password box (disk encryption) and messages appear below the logo. Once the passphrase is taken, the
+// cursor goes on "typing": three dots, typed and deleted in a loop until the splash ends.
 // refresh() runs 50 times a second: times below are in refresh ticks.
 //
 // Several screens: Plymouth puts them on one canvas as large as the widest and the tallest, each screen showing a
@@ -13,6 +14,13 @@
 START = 25;    // ticks before the first letter (half a second)
 STEP = 15;     // ticks per letter (0.3 s: the whole name in about 2 s)
 BLINK = 25;    // ticks the cursor stays on, then off
+// the dots after the passphrase: one typed every DOT_STEP, all three held for HOLD, deleted one every DEL, then a
+// PAUSE before the next round. A dot is one cell of the logo's grid, with two empty cells after it.
+DOT_STEP = 15;
+HOLD = 25;
+DEL = 8;
+PAUSE = 15;
+DOT_ADV = 24;
 
 Window.SetBackgroundTopColor(0, 0, 0);
 Window.SetBackgroundBottomColor(0, 0, 0);
@@ -26,6 +34,7 @@ cursor_image = Image("cursor.png");
 entry_image = Image("entry.png");
 bullet_image = Image("bullet.png");
 lock_image = Image("lock.png");
+dot_image = Image("dot.png");
 group_width = cursor_x[6] + cursor_image.GetWidth();   // logo plus final cursor
 max_bullets = Math.Int((entry_image.GetWidth() - 24) / 14);
 
@@ -44,9 +53,17 @@ for (i = 0; i < max_bullets; i++) {
     bullet[i] = Sprite(bullet_image);
     bullet[i].SetOpacity(0);
 }
+for (i = 0; i < 3; i++) {
+    dot[i] = Sprite(dot_image);
+    dot[i].SetOpacity(0);
+}
 
 global.tick = 0;
 global.shown = 0;
+global.asked = 0;      // a password was asked: the dots start when the box goes away
+global.working = 0;    // the dots are running
+global.work_start = 0;
+global.dots = 0;
 
 // Number of screens and height of the smallest one: vertical distances are taken from the smallest screen, so that
 // everything fits on each one.
@@ -80,6 +97,8 @@ fun layout() {
     global.base_y = centre_y - small_h * 0.05 - global.logo_image[6].GetHeight() / 2;
     global.logo.SetPosition(global.base_x, global.base_y, 1);
     global.cursor.SetPosition(global.base_x + global.cursor_x[global.shown], global.base_y + 16, 2);   // as tall as the lowercase letters (rows 2-6)
+    for (i = 0; i < 3; i++)   // on the baseline (row 6), from the cell where the cursor waits
+        global.dot[i].SetPosition(global.base_x + global.cursor_x[6] + i * global.DOT_ADV, global.base_y + 48, 2);
 
     global.entry_x = global.base_x;
     global.entry_y = centre_y + small_h * 0.1;
@@ -105,6 +124,31 @@ fun screens_changed() {
            screen_count() != global.layout_n;
 }
 
+fun mod(a, b) {
+    return a - Math.Int(a / b) * b;
+}
+
+// How many dots are on screen, t ticks after the passphrase.
+fun dots_at(t) {
+    p = mod(t, 3 * global.DOT_STEP + global.HOLD + 3 * global.DEL + global.PAUSE);
+    if (p < 3 * global.DOT_STEP + global.HOLD) {
+        n = Math.Int(p / global.DOT_STEP) + 1;
+        if (n > 3) n = 3;
+        return n;
+    }
+    p = p - 3 * global.DOT_STEP - global.HOLD;
+    if (p < 3 * global.DEL) return 2 - Math.Int(p / global.DEL);
+    return 0;
+}
+
+fun show_dots(n) {
+    for (i = 0; i < 3; i++) {
+        if (i < n) global.dot[i].SetOpacity(1);
+        else global.dot[i].SetOpacity(0);
+    }
+    global.dots = n;
+}
+
 fun refresh() {
     if (screens_changed()) layout();
 
@@ -115,6 +159,13 @@ fun refresh() {
     if (k != global.shown) {
         global.logo.SetImage(global.logo_image[k]);
         global.shown = k;
+    }
+    if (global.working && k == 6) {
+        n = dots_at(global.tick - global.work_start);
+        if (n != global.dots) show_dots(n);
+        global.cursor.SetX(global.base_x + global.cursor_x[6] + n * global.DOT_ADV);
+        global.cursor.SetOpacity(1);   // steady while it types
+        return;
     }
     global.cursor.SetX(global.base_x + global.cursor_x[k]);
     if (k < 6) {
@@ -129,6 +180,9 @@ Plymouth.SetRefreshFunction(refresh);
 
 // Password box: prompt text, square entry, one yellow square per typed character, a padlock on the left
 fun show_dialog(text, bullets) {
+    global.asked = 1;
+    global.working = 0;   // asked again (a wrong passphrase): the dots stop
+    show_dots(0);
     global.entry.SetOpacity(1);
     global.lock.SetOpacity(1);
     global.prompt_image = Image.Text(text, 0.91, 0.91, 0.91);
@@ -161,6 +215,10 @@ Plymouth.SetDisplayQuestionFunction(display_question);
 
 fun display_normal() {
     hide_dialog();
+    if (global.asked && !global.working) {
+        global.working = 1;
+        global.work_start = global.tick;
+    }
 }
 Plymouth.SetDisplayNormalFunction(display_normal);
 
