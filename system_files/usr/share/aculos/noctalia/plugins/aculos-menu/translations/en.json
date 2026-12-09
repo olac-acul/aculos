@@ -52,13 +52,11 @@
   },
   "vms": {
     "title": "Virtual machines",
-    "subtitle": "Disposable Fedora computers: made in a second, deleted as easily. Copy and paste works both ways; your ~/VM folder is ~/Host inside every VM. Closing a window shuts that VM down, and it stays here until you delete it. User and password: fedora.",
+    "subtitle": "Disposable Fedora and aculOs computers: made in a second, deleted as easily. Your ~/VM folder is ~/Host inside every VM, and copy and paste works with the Fedora ones. Closing a window shuts that VM down, and it stays here until you delete it. User and password: fedora, or aculos.",
     "loading": "Loading the VMs…",
     "none": "No VMs yet: New makes one and opens it.",
-    "no_base": "The VMs start from a Fedora Workstation installed once, unattended (about 15 minutes, in a terminal). After that a new VM takes a second.",
-    "building": "Preparing the Fedora base… the VMs can be made as soon as it is ready.",
-    "building_short": "Preparing…",
-    "base": "Prepare the base",
+    "no_base": "The VMs start from a base installed once, unattended (about 15 minutes, in a terminal): Fedora Workstation, or aculOs as this computer runs it. After that a new VM takes a second.",
+    "building": "Preparing the base… the VMs can be made as soon as it is ready.",
     "running": "on",
     "off": "off",
     "new": "New",
@@ -78,6 +76,9 @@
     "name_new": "Name:",
     "name_rename": "{name} becomes:",
     "renaming": "Renaming {name}…",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "prepare": "Prepare the {base} base",
+    "preparing": "Preparing the {base} base…",
+    "base_label": "Base:"
   }
 }

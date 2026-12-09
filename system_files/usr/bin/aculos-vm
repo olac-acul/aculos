@@ -1,25 +1,33 @@
 #!/usr/bin/python3 -I
-"""aculos-vm: disposable Fedora virtual machines, made in seconds as layers over one base disk.
+"""aculos-vm: disposable Fedora and aculOs virtual machines, made in seconds as layers over one base disk.
 
-A VM is a small copy-on-write layer over a base disk with Fedora Workstation installed once ("base"). Making one,
-duplicating it or deleting it takes a second; GNOME is ready about 20 seconds after the start. Everything runs as
-your user (libvirt's qemu:///session), no root needed. Each VM shares the clipboard with your desktop (SPICE) and
-sees your folder ~/VM as ~/Host. Closing the window of a VM shuts it down; it stays in the list until you delete it.
+A VM is a small copy-on-write layer over a base disk installed once ("base"): Fedora Workstation, or aculOs itself
+(the image this computer runs, to try changes from scratch without touching it). Making one, duplicating it or
+deleting it takes a second; the desktop is ready about 20 seconds after the start. Everything runs as your user
+(libvirt's qemu:///session), no root needed. Each VM sees your folder ~/VM as ~/Host, and a Fedora one shares the
+clipboard with your desktop (SPICE). Closing the window of a VM shuts it down; it stays in the list until you
+delete it.
 
-Usage: aculos-vm [list]                    the VMs: name, state, space used
-       aculos-vm new [NAME] [--no-open]    a new VM over the newest base, then its window
+Usage: aculos-vm [list]                    the VMs: name, base, state, space used
+       aculos-vm new [NAME] [--from aculos] [--no-open]
+                                           a new VM over the newest base (Fedora unless --from aculos), then its window
        aculos-vm open NAME                 start it if needed and show its window (closing it shuts the VM down)
        aculos-vm duplicate NAME [NEW]      a copy of NAME, as it is now (paused for a moment if running)
        aculos-vm rename NAME NEW           a new name for a VM that is off
        aculos-vm delete NAME...            shut down and delete
        aculos-vm stop NAME                 shut down (the VM stays)
-       aculos-vm base                      install a new base disk (Fedora Workstation, unattended, ~15 minutes)
-       aculos-vm list --json               the list for the menu: VMs, bases, whether a base exists
+       aculos-vm base [aculos]             install a new base disk, unattended (~15 minutes): Fedora Workstation,
+                                           or aculOs from the image this computer runs
+       aculos-vm list --json               the list for the menu: VMs, which bases exist or are being installed
        aculos-vm panel                     the "Virtual machines" panel of the aculOs menu (the launcher entry)
 
-Inside the VM the user is "fedora" (password "fedora"), logged in automatically. Files: ~/.local/share/aculos/vm
-(a btrfs subvolume of its own, left out of the home's snapshots); old bases are deleted once no VM uses them.
+Inside the VM the user is "fedora" (password "fedora"), or "aculos" (password "aculos"), logged in automatically.
+An aculOs VM starts with your dotfiles (chezmoi) and your theme, as they are when it is made: on a machine named
+"aculos-vm" your .chezmoiignore can leave out secrets and whatever does not fit a throwaway VM.
+Files: ~/.local/share/aculos/vm (a btrfs subvolume of its own, left out of the home's snapshots); old bases are
+deleted once no VM uses them.
 """
+import concurrent.futures
 import datetime
 import glob
 import json
@@ -37,13 +45,19 @@ URI = "qemu:///session"
 HOME = os.path.expanduser("~")
 DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "aculos", "vm")
 SHARE = os.path.join(HOME, "VM")
-KICKSTART = "/usr/share/aculos/vm/fedora-vm.ks"
+SEED = os.path.join(DIR, "seed")   # for the aculOs VMs: your dotfiles and theme, applied at their first login
+KICKSTARTS = "/usr/share/aculos/vm"
 NS = "urn:x-aculos:vm"        # the metadata that marks the VMs made by this command
 MEMORY_MIB = 4096
 CPUS = 4
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 PANEL = "aculos/menu:vms"
-BUILD_NAME = "aculos-vm-base-build"
+# The two kinds of base: their disks (fedora: base-DATE.qcow2, aculos: aculos-base-DATE.qcow2), the VM that installs
+# one, the name of their VMs (fedora-1, aculos-1...)
+KINDS = ("fedora", "aculos")
+LABEL = {"fedora": "Fedora", "aculos": "aculOs"}
+BASE_PREFIX = {"fedora": "base-", "aculos": "aculos-base-"}
+BUILD_NAME = {"fedora": "aculos-vm-base-build", "aculos": "aculos-vm-aculos-base-build"}
 
 
 def die(message):
@@ -69,19 +83,34 @@ def vms():
         if r.returncode != 0 or "<vm" not in r.stdout:
             continue
         meta = ET.fromstring(r.stdout.strip())
+        base = meta.get("base", "")
         found[name] = {"state": virsh("domstate", name).stdout.strip(), "disk": meta.get("disk", ""),
-                       "base": meta.get("base", "")}
+                       "base": base, "kind": kind_of(base)}
     return found
 
 
-def bases():
-    return sorted(glob.glob(os.path.join(DIR, "base-*.qcow2")))
+def kind_of(base):
+    return "aculos" if os.path.basename(base).startswith(BASE_PREFIX["aculos"]) else "fedora"
 
 
-def newest_base():
-    ready = [b for b in bases() if not os.access(b, os.W_OK)]   # read-only: finished installing
+def bases(kind):
+    """The base disks of this kind, oldest first: by date, then by the number of a second one made the same day
+    (by name alone base-DATE-2 would come before base-DATE)."""
+    def order(path):
+        m = re.match(re.escape(BASE_PREFIX[kind]) + r"(\d{8})(?:-(\d+))?\.qcow2$", os.path.basename(path))
+        return (m.group(1), int(m.group(2) or 1)) if m else ("", 0)
+    return sorted(glob.glob(os.path.join(DIR, BASE_PREFIX[kind] + "*.qcow2")), key=order)
+
+
+def ready_bases(kind):
+    return [b for b in bases(kind) if not os.access(b, os.W_OK)]   # read-only: finished installing
+
+
+def newest_base(kind):
+    ready = ready_bases(kind)
     if not ready:
-        die("no base disk yet: make one with 'aculos-vm base' (about 15 minutes, unattended)")
+        what = "base" if kind == "fedora" else "base aculos"
+        die(f"no {LABEL[kind]} base disk yet: make one with 'aculos-vm {what}' (about 15 minutes, unattended)")
     return ready[-1]
 
 
@@ -138,6 +167,17 @@ def idmap():
 
 
 def domain_xml(name, disk, base):
+    seed = ""
+    if kind_of(base) == "aculos":
+        # niri draws only with 3D: virgl, rendered by an egl-headless display; SPICE itself stays without OpenGL,
+        # which would show the picture upside down
+        video = ("<graphics type='egl-headless'/>\n"
+                 "    <video><model type='virtio' heads='1'><acceleration accel3d='yes'/></model></video>")
+        if os.path.isdir(SEED):   # read only, tag "seed": the VM copies what it needs at its first login
+            seed = (f"<filesystem type='mount' accessmode='passthrough'><driver type='virtiofs'/>{idmap()}"
+                    f"<source dir={quoteattr(SEED)}/><target dir='seed'/><readonly/></filesystem>")
+    else:
+        video = "<video><model type='virtio' heads='1'/></video>"
     return f"""<domain type='kvm'>
   <name>{escape(name)}</name>
   <uuid>{uuid.uuid4()}</uuid>
@@ -165,13 +205,14 @@ def domain_xml(name, disk, base):
       <source dir={quoteattr(SHARE)}/>
       <target dir='host'/>
     </filesystem>
+    {seed}
     <interface type='user'><backend type='passt'/><model type='virtio'/></interface>
     <controller type='usb' model='qemu-xhci'/>
     <input type='tablet' bus='usb'/>
     <channel type='spicevmc'><target type='virtio' name='com.redhat.spice.0'/></channel>
     <channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel>
     <graphics type='spice'><listen type='none'/></graphics>
-    <video><model type='virtio' heads='1'/></video>
+    {video}
     <sound model='ich9'/>
     <audio id='1' type='spice'/>
     <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>
@@ -193,14 +234,18 @@ def define(name, disk, base):
 
 
 def prune_bases():
-    """Deletes the bases no VM uses any more, except the newest one."""
+    """Deletes the bases no VM uses any more, except the newest one of each kind."""
     used = {v["base"] for v in vms().values()}
-    ready = [b for b in bases() if not os.access(b, os.W_OK)]
-    for b in ready[:-1]:
-        if b not in used:
-            os.chmod(b, 0o644)
-            os.remove(b)
-            print(f"deleted the old base {os.path.basename(b)}")
+    for kind in KINDS:
+        for b in ready_bases(kind)[:-1]:
+            if b not in used:
+                os.chmod(b, 0o644)
+                os.remove(b)
+                print(f"deleted the old base {os.path.basename(b)}")
+
+
+def building(kind):
+    return BUILD_NAME[kind] in virsh("list", "--name").stdout.split()
 
 
 # --- commands ---------------------------------------------------------------------------------------------------
@@ -208,24 +253,51 @@ def prune_bases():
 def cmd_list(as_json=False):
     found = vms()
     if as_json:
-        json.dump({"vms": [{"name": n, "state": v["state"], "running": v["state"] == "running",
+        ready = {k: bool(ready_bases(k)) for k in KINDS}
+        builds = {k: building(k) for k in KINDS}
+        json.dump({"vms": [{"name": n, "kind": v["kind"], "state": v["state"], "running": v["state"] == "running",
                             "size": human(size(v["disk"]))} for n, v in sorted(found.items())],
-                   "base": bool([b for b in bases() if not os.access(b, os.W_OK)]),
-                   "building": BUILD_NAME in virsh("list", "--name").stdout.split()}, sys.stdout)
+                   "bases": ready, "building": builds}, sys.stdout)
         print()
         return
     if not found:
-        print("No VMs. Make one with: aculos-vm new" if bases() else "No base yet. Make one with: aculos-vm base")
+        print("No VMs. Make one with: aculos-vm new" if any(ready_bases(k) for k in KINDS)
+              else "No base yet. Make one with: aculos-vm base")
     for name, v in sorted(found.items()):
-        print(f"  {name:<20} {v['state']:<10} {human(size(v['disk']))}")
+        print(f"  {name:<20} {LABEL[v['kind']]:<8} {v['state']:<10} {human(size(v['disk']))}")
 
 
-def cmd_new(name=None, show=True):
-    name = name or free_name()
+def prepare_seed():
+    """What a new aculOs VM takes from this computer at its first login: the chezmoi source of your dotfiles
+    (without its git history), the name of the active theme (aculos theme) and the script that applies them there
+    (first-login). Made again for every new VM, so it gets the dotfiles as they are now. The VM leaves out what your
+    dotfiles leave out on a machine named aculos-vm (secrets, for instance: see .chezmoiignore)."""
+    r = subprocess.run(["chezmoi", "source-path"], capture_output=True, text=True)
+    source = r.stdout.strip() if r.returncode == 0 else os.path.join(HOME, ".local", "share", "chezmoi")
+    new = SEED + ".new"
+    shutil.rmtree(new, ignore_errors=True)
+    os.makedirs(new)
+    shutil.copyfile(os.path.join(KICKSTARTS, "first-login"), os.path.join(new, "first-login"))
+    if os.path.isdir(source):
+        shutil.copytree(source, os.path.join(new, "dotfiles"), symlinks=True,
+                        ignore=shutil.ignore_patterns(".git"))
+    state = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
+    try:
+        shutil.copyfile(os.path.join(state, "aculos", "theme"), os.path.join(new, "theme"))
+    except OSError:
+        pass
+    shutil.rmtree(SEED, ignore_errors=True)
+    os.rename(new, SEED)
+
+
+def cmd_new(name=None, show=True, kind="fedora"):
+    name = name or free_name(kind)
     check_name(name)
     if name in virsh("list", "--all", "--name").stdout.split():
         die(f"a VM named '{name}' exists already")
-    base = newest_base()
+    base = newest_base(kind)
+    if kind == "aculos":
+        prepare_seed()
     disk = os.path.join(DIR, f"{name}.qcow2")
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk], check=True)
     try:
@@ -364,46 +436,99 @@ def release():
     die("cannot read the Fedora release from /etc/os-release")
 
 
+def speed(tree):
+    """Bytes per second of a few MB of the installer from this mirror; 0 if it does not answer in time."""
+    r = subprocess.run(["curl", "-sSf", "--max-time", "8", "--range", "0-4194303", "-o", "/dev/null",
+                        "-w", "%{speed_download}", tree + "images/install.img"], capture_output=True, text=True)
+    try:
+        return float(r.stdout) if r.returncode in (0, 28) else 0.0   # 28: the time ran out, the speed still counts
+    except ValueError:
+        return 0.0
+
+
 def mirror(rel):
-    """One mirror for the whole install: the redirector picks a different one for each file, and some lag behind."""
-    url = f"https://download.fedoraproject.org/pub/fedora/linux/releases/{rel}/Everything/x86_64/os/.treeinfo"
-    for _ in range(5):
-        r = subprocess.run(["curl", "-sSfL", "--max-time", "30", "-o", "/dev/null", "-w", "%{url_effective}", url],
+    """One mirror for the whole install (the redirector picks a different one for each file, and some lag behind):
+    the fastest of the first HTTPS mirrors Fedora lists for where we are, tried side by side for a few seconds."""
+    for _ in range(3):
+        r = subprocess.run(["curl", "-sSfL", "--max-time", "30",
+                            f"https://mirrors.fedoraproject.org/mirrorlist?repo=fedora-{rel}&arch=x86_64"],
                            capture_output=True, text=True)
-        if r.returncode == 0 and r.stdout.endswith(".treeinfo"):
-            return r.stdout[:-len(".treeinfo")]
+        trees = [line.strip() for line in r.stdout.splitlines() if line.startswith("https://")][:6]
+        if trees:
+            with concurrent.futures.ThreadPoolExecutor(len(trees)) as pool:
+                speeds = list(pool.map(speed, trees))
+            best = max(range(len(trees)), key=lambda i: speeds[i])
+            if speeds[best] > 0:
+                return trees[best]
         time.sleep(3)
     die("no Fedora mirror answers (is the network up?)")
 
 
-def cmd_base():
-    if BUILD_NAME in virsh("list", "--all", "--name").stdout.split():
-        die(f"a base is being installed already (virsh --connect {URI} console {BUILD_NAME} to watch it)")
+def host_image():
+    """The image this computer runs (bootc), without the transport: what an aculOs base installs."""
+    r = subprocess.run(["rpm-ostree", "status", "--json", "--booted"], capture_output=True, text=True)
+    try:
+        ref = next(d for d in json.loads(r.stdout)["deployments"] if d.get("booted"))["container-image-reference"]
+    except (ValueError, KeyError, StopIteration, TypeError):
+        die("an aculOs base installs the image this computer runs, and this is not a bootc system")
+    return ref.split("docker://", 1)[1] if "docker://" in ref else ref.split(":", 1)[1]
+
+
+def keyboard():
+    """(console keymap, X11 layout) of this computer, for the VM: keys typed in its window then mean the same."""
+    out = subprocess.run(["localectl", "status"], capture_output=True, text=True).stdout
+    keymap = re.search(r"VC Keymap:\s*(\S+)", out)
+    layout = re.search(r"X11 Layout:\s*(\S+)", out)
+    keymap = keymap.group(1) if keymap and keymap.group(1) != "(unset)" else "us"
+    layout = layout.group(1) if layout and layout.group(1) != "(unset)" else keymap
+    return keymap, layout
+
+
+def cmd_base(kind="fedora"):
+    build = BUILD_NAME[kind]
+    if build in virsh("list", "--all", "--name").stdout.split():
+        die(f"a {LABEL[kind]} base is being installed already (virsh --connect {URI} console {build} to watch it)")
     prepare_dir()
     rel = release()
-    base = os.path.join(DIR, f"base-{datetime.date.today():%Y%m%d}.qcow2")
+    today = f"{datetime.date.today():%Y%m%d}"
+    base = os.path.join(DIR, f"{BASE_PREFIX[kind]}{today}.qcow2")
     n = 1
     while os.path.exists(base):
         n += 1
-        base = os.path.join(DIR, f"base-{datetime.date.today():%Y%m%d}-{n}.qcow2")
+        base = os.path.join(DIR, f"{BASE_PREFIX[kind]}{today}-{n}.qcow2")
     tree = mirror(rel)
-    ks_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "fedora-vm.ks")
-    with open(KICKSTART) as f, open(ks_path, "w") as out:
-        out.write(f.read().replace("@RELEASE@", rel).replace("@TREE@", tree))
-    print(f"Installing Fedora {rel} Workstation into {base}, from {tree}")
+    values = {"@RELEASE@": rel, "@TREE@": tree}
+    if kind == "aculos":
+        image = host_image()
+        values["@IMAGE@"] = image
+        values["@KEYMAP@"], values["@LAYOUT@"] = keyboard()
+    ks_name = f"{kind}-vm.ks"
+    ks_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", ks_name)
+    with open(os.path.join(KICKSTARTS, ks_name)) as f:
+        text = f.read()
+    for key, value in values.items():
+        text = text.replace(key, value)
+    with open(ks_path, "w") as out:
+        out.write(text)
+    if kind == "aculos":
+        print(f"Installing {image} into {base}, with the installer of Fedora {rel} from {tree}")
+    else:
+        print(f"Installing Fedora {rel} Workstation into {base}, from {tree}")
     print("Unattended, about 15 minutes; the VMs will start from it. Ctrl+C stops it.")
     started = time.time()
-    r = subprocess.run(["virt-install", "--connect", URI, "--name", BUILD_NAME, "--osinfo", "detect=on,require=off",
-                        "--memory", str(MEMORY_MIB), "--vcpus", str(CPUS), "--boot", "uefi",
+    # aculOs: more memory for the installer, which unpacks the whole image
+    memory = MEMORY_MIB if kind == "fedora" else 6144
+    r = subprocess.run(["virt-install", "--connect", URI, "--name", build, "--osinfo", "detect=on,require=off",
+                        "--memory", str(memory), "--vcpus", str(CPUS), "--boot", "uefi",
                         "--disk", f"path={base},size=40,format=qcow2,bus=virtio",
                         "--network", "user,backend.type=passt,model=virtio",
                         "--location", tree, "--initrd-inject", ks_path,
-                        "--extra-args", "inst.ks=file:/fedora-vm.ks console=ttyS0",
+                        "--extra-args", f"inst.ks=file:/{ks_name} console=ttyS0",
                         "--graphics", "none", "--noautoconsole", "--noreboot", "--wait", "-1"])
     os.remove(ks_path)
-    if BUILD_NAME in virsh("list", "--all", "--name").stdout.split():
-        virsh("destroy", BUILD_NAME, check=False)
-        virsh("undefine", "--nvram", BUILD_NAME, check=False)
+    if build in virsh("list", "--all", "--name").stdout.split():
+        virsh("destroy", build, check=False)
+        virsh("undefine", "--nvram", build, check=False)
     if r.returncode != 0:
         if os.path.exists(base):
             os.remove(base)
@@ -420,10 +545,17 @@ def main(args):
     cmd, rest = args[0], args[1:]
     show = "--no-open" not in rest            # new: make it without opening its window
     rest = [a for a in rest if a != "--no-open"]
+    kind = "fedora"                           # new: --from KIND
+    if "--from" in rest:
+        i = rest.index("--from")
+        if i + 1 >= len(rest) or rest[i + 1] not in KINDS:
+            die(f"--from takes one of: {', '.join(KINDS)}")
+        kind = rest[i + 1]
+        del rest[i:i + 2]
     if cmd in ("-h", "--help", "help"):
         print(__doc__.strip())
     elif cmd == "new" and len(rest) <= 1:
-        cmd_new(rest[0] if rest else None, show=show)
+        cmd_new(rest[0] if rest else None, show=show, kind=kind)
     elif cmd == "open" and len(rest) == 1:
         cmd_open(rest[0])
     elif cmd == "stop" and len(rest) == 1:
@@ -434,8 +566,8 @@ def main(args):
         cmd_rename(*rest)
     elif cmd == "delete" and rest:
         cmd_delete(rest)
-    elif cmd == "base" and not rest:
-        cmd_base()
+    elif cmd == "base" and (not rest or (len(rest) == 1 and rest[0] in KINDS)):
+        cmd_base(rest[0] if rest else "fedora")
     elif cmd == "panel" and not rest:
         if subprocess.run(["noctalia", "msg", "panel-open", PANEL], capture_output=True).returncode != 0:
             die("the panel needs Noctalia; in a terminal: aculos-vm list, aculos-vm new")

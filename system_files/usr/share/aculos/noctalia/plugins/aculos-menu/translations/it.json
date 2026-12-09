@@ -52,13 +52,11 @@
   },
   "vms": {
     "title": "Macchine virtuali",
-    "subtitle": "Computer Fedora usa e getta: si creano in un secondo e si cancellano altrettanto. Copia e incolla funziona nei due sensi; la tua cartella ~/VM è ~/Host dentro ogni VM. Chiudere una finestra spegne quella VM, che resta qui finché non la cancelli. Utente e password: fedora.",
+    "subtitle": "Computer Fedora e aculOs usa e getta: si creano in un secondo e si cancellano altrettanto. La tua cartella ~/VM è ~/Host dentro ogni VM, e copia e incolla funziona con quelle Fedora. Chiudere una finestra spegne quella VM, che resta qui finché non la cancelli. Utente e password: fedora, oppure aculos.",
     "loading": "Carico le VM…",
     "none": "Ancora nessuna VM: Nuova ne crea una e la apre.",
-    "no_base": "Le VM partono da una Fedora Workstation installata una volta sola, senza domande (circa 15 minuti, in un terminale). Dopo, una VM nuova si crea in un secondo.",
-    "building": "Preparo la base Fedora… le VM si possono creare appena è pronta.",
-    "building_short": "In preparazione…",
-    "base": "Prepara la base",
+    "no_base": "Le VM partono da una base installata una volta sola, senza domande (circa 15 minuti, in un terminale): Fedora Workstation, oppure aculOs com'è su questo computer. Dopo, una VM nuova si crea in un secondo.",
+    "building": "Preparo la base… le VM si possono creare appena è pronta.",
     "running": "accesa",
     "off": "spenta",
     "new": "Nuova",
@@ -78,6 +76,9 @@
     "name_new": "Nome:",
     "name_rename": "{name} diventa:",
     "renaming": "Rinomino {name}…",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "prepare": "Prepara la base {base}",
+    "preparing": "Preparo la base {base}…",
+    "base_label": "Base:"
   }
 }

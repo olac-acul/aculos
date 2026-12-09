@@ -1,18 +1,20 @@
 --!nonstrict
--- Virtual machines: the disposable Fedora VMs of aculos-vm (opened by "aculos-vm panel", the launcher entry, and
--- from the aculOs menu). The list comes from "aculos-vm list --json" and is read again every two seconds while the
--- panel is open, so a VM shows as off once its window is closed and a base being prepared shows as ready.
+-- Virtual machines: the disposable Fedora and aculOs VMs of aculos-vm (opened by "aculos-vm panel", the launcher
+-- entry, and from the aculOs menu). The list comes from "aculos-vm list --json" and is read again every two seconds
+-- while the panel is open, so a VM shows as off once its window is closed and a base being prepared shows as ready.
 -- New and Open start the window through systemd-run: it outlives the panel, and one unit per VM means a second
 -- Open of a VM whose window is already there does nothing. Duplicate and Delete run and the list follows; Delete
--- asks first, in place of the buttons. New and Rename ask for the name there too (New suggests the next fedora-N, so
--- Enter right away is enough). Without a base the panel offers to prepare it (aculos-vm base in a terminal, about
--- 15 minutes, once).
+-- asks first, in place of the buttons. New and Rename ask for the name there too; New also asks for the base, Fedora
+-- or aculOs (the last one used comes selected, and the suggested name follows it: fedora-N, aculos-N, so Enter right
+-- away is enough). A base that is missing is offered instead (aculos-vm base in a terminal, about 15 minutes, once).
 -- Keys: Up/Down move, Enter opens (or confirms), F2 renames, Escape closes. No letter keys: captured keys do not
 -- reach the name box.
 
-local vms = {}          -- { name, state, running, size }
+local vms = {}          -- { name, kind, state, running, size }
+local bases = { fedora = false, aculos = false }    -- which bases are ready
+local builds = { fedora = false, aculos = false }   -- which are being installed
 local hasBase = false
-local building = false
+local lastKind = "fedora"   -- the base of the last VM made here: New starts from it
 local loaded = false
 local loadError = nil
 local loading = false
@@ -20,10 +22,12 @@ local current = 1       -- the highlighted row
 local confirming = nil  -- name of the VM waiting for "Delete" to be confirmed
 local busy = nil        -- what is running now, shown under the list
 local failure = nil     -- the last command that failed, with its message
-local naming = nil      -- { mode = "new" | "rename", old = name, value = text }: the name box in place of the buttons
+local naming = nil      -- { mode = "new" | "rename", kind = base (new), old = name, value = text }: the name box
 local sinceLoad = 0
 
 local REFRESH_MS = 2000
+local KINDS = { "fedora", "aculos" }
+local KIND_LABEL = { fedora = "Fedora", aculos = "aculOs" }
 
 local render
 
@@ -53,8 +57,11 @@ local function load()
     loadError = nil
     local name = selected() and selected().name or nil
     vms = data.vms or {}
-    hasBase = data.base == true
-    building = data.building == true
+    for _, k in ipairs(KINDS) do
+      bases[k] = type(data.bases) == "table" and data.bases[k] == true
+      builds[k] = type(data.building) == "table" and data.building[k] == true
+    end
+    hasBase = bases.fedora or bases.aculos
     current = 1
     for i, vm in ipairs(vms) do   -- keep the highlight on the same VM
       if vm.name == name then
@@ -100,25 +107,55 @@ local function show(name)
   panel.close()
 end
 
--- The next free fedora-N among the VMs in the list (aculos-vm refuses a name that is taken anyway).
-local function suggestion()
+-- The next free fedora-N or aculos-N among the VMs in the list (aculos-vm refuses a name that is taken anyway).
+local function suggestion(kind)
   local taken = {}
   for _, vm in ipairs(vms) do
     taken[vm.name] = true
   end
   local n = 1
-  while taken["fedora-" .. n] do
+  while taken[kind .. "-" .. n] do
     n = n + 1
   end
-  return "fedora-" .. n
+  return kind .. "-" .. n
 end
 
 function onNew()
-  if not hasBase or building or busy then
+  if not hasBase or busy then
     return
   end
+  local kind = lastKind
+  if not bases[kind] then
+    kind = bases.fedora and "fedora" or "aculos"
+  end
   confirming, failure = nil, nil
-  naming = { mode = "new", value = suggestion() }
+  naming = { mode = "new", kind = kind, value = suggestion(kind) }
+  render()
+end
+
+-- A base in a terminal: unattended, about 15 minutes; the list shows it as being prepared meanwhile.
+local function prepare(kind)
+  local command = "aculos-vm base " .. kind .. "; printf '\\n%s ' '"
+    .. noctalia.tr("press_enter"):gsub("'", "'\\''") .. "'; read -r _"
+  noctalia.runInTerminal(command)
+  panel.close()
+end
+
+-- The base of the new VM; a missing one is prepared instead. The suggested name follows unless it was changed.
+local function chooseKind(kind)
+  if naming == nil or naming.mode ~= "new" then
+    return
+  end
+  if not bases[kind] then
+    if not builds[kind] then
+      prepare(kind)
+    end
+    return
+  end
+  if naming.value == suggestion(naming.kind) then
+    naming.value = suggestion(kind)
+  end
+  naming.kind = kind
   render()
 end
 
@@ -153,7 +190,8 @@ function onNameSubmit()
   end
   naming = nil
   if n.mode == "new" then
-    run({ "new", name, "--no-open" }, tr("making"), function(r)
+    lastKind = n.kind
+    run({ "new", name, "--no-open", "--from", n.kind }, tr("making"), function(r)
       local made = string.match(r.stdout or "", "made (%S+)")
       if made then
         show(made)
@@ -208,9 +246,12 @@ function onDelete()
   end
 end
 
-function onBase()
-  noctalia.runInTerminal("aculos-vm base; printf '\\n%s ' '" .. noctalia.tr("press_enter"):gsub("'", "'\\''") .. "'; read -r _")
-  panel.close()
+function onBaseFedora()
+  prepare("fedora")
+end
+
+function onBaseAculos()
+  prepare("aculos")
 end
 
 function onFolder()
@@ -236,23 +277,49 @@ local function vmRow(i, vm)
   }, {
     ui.glyph({ name = "device-desktop", size = 18, color = vm.running and "primary" or "on_surface_variant" }),
     ui.label({ text = vm.name, color = "on_surface", maxLines = 1, flexGrow = 1 }),
+    ui.label({ text = KIND_LABEL[vm.kind] or "", color = "on_surface_variant", fontSize = 12 }),
     ui.label({ text = vm.running and tr("running") or tr("off"), color = vm.running and "primary" or "on_surface_variant",
       fontSize = 12 }),
     ui.label({ text = vm.size or "", color = "on_surface_variant", fontSize = 12 }),
   })
 end
 
+-- Fedora / aculOs: the chosen base stands out; a missing one offers to be prepared.
+local function kindButton(kind)
+  local label, variant, enabled = KIND_LABEL[kind], "ghost", true
+  if not bases[kind] then
+    label = builds[kind] and tr("preparing", { base = KIND_LABEL[kind] }) or tr("prepare", { base = KIND_LABEL[kind] })
+    enabled = not builds[kind]
+  elseif naming.kind == kind then
+    variant = "primary"
+  end
+  return ui.button({ key = "kind-" .. kind, text = label, variant = variant, enabled = enabled,
+    onClick = function() chooseKind(kind) end })
+end
+
 local function actions()
   local vm = selected()
   if naming ~= nil then
-    return ui.row({ gap = 8, align = "center" }, {
+    local nameRow = ui.row({ gap = 8, align = "center" }, {
       ui.label({ text = naming.mode == "new" and tr("name_new") or tr("name_rename", { name = naming.old }),
         color = "on_surface_variant" }),
-      ui.input({ key = "name-" .. naming.mode, value = naming.value, focus = true, flexGrow = 1,
-        onChange = "onNameChanged", onSubmit = "onNameSubmit" }),
+      -- the key follows the base, so a new suggested name replaces the old one in the box
+      ui.input({ key = "name-" .. naming.mode .. "-" .. (naming.kind or ""), value = naming.value, focus = true,
+        flexGrow = 1, onChange = "onNameChanged", onSubmit = "onNameSubmit" }),
       ui.button({ key = "name-cancel", text = tr("cancel"), variant = "ghost", onClick = "onNameCancel" }),
       ui.button({ key = "name-ok", text = naming.mode == "new" and tr("make") or tr("rename"), variant = "primary",
         onClick = "onNameSubmit" }),
+    })
+    if naming.mode ~= "new" then
+      return nameRow
+    end
+    return ui.column({ gap = 8 }, {
+      ui.row({ gap = 8, align = "center" }, {
+        ui.label({ text = tr("base_label"), color = "on_surface_variant" }),
+        kindButton("fedora"),
+        kindButton("aculos"),
+      }),
+      nameRow,
     })
   end
   if confirming ~= nil then
@@ -263,14 +330,20 @@ local function actions()
     })
   end
   if not hasBase then
+    local function prepareButton(kind, handler)
+      local what = { base = KIND_LABEL[kind] }
+      return ui.button({ key = "base-" .. kind, variant = kind == "fedora" and "primary" or "ghost",
+        text = builds[kind] and tr("preparing", what) or tr("prepare", what),
+        enabled = loaded and not builds[kind], onClick = handler })
+    end
     return ui.row({ gap = 8, justify = "end" }, {
-      ui.button({ key = "base", text = building and tr("building_short") or tr("base"), variant = "primary",
-        enabled = loaded and not building, onClick = "onBase" }),
+      prepareButton("aculos", "onBaseAculos"),
+      prepareButton("fedora", "onBaseFedora"),
     })
   end
   local idle = busy == nil
   return ui.row({ gap = 8, align = "center" }, {
-    ui.button({ key = "new", glyph = "plus", text = tr("new"), variant = "primary", enabled = idle and not building,
+    ui.button({ key = "new", glyph = "plus", text = tr("new"), variant = "primary", enabled = idle,
       onClick = "onNew" }),
     ui.spacer({ flexGrow = 1 }),
     ui.button({ key = "delete", glyph = "trash", text = tr("delete"), variant = "ghost", enabled = idle and vm ~= nil,
@@ -290,7 +363,7 @@ render = function()
     table.insert(rows, ui.label({ text = loadError, color = "error" }))
   elseif not loaded then
     table.insert(rows, ui.label({ text = tr("loading"), color = "on_surface_variant" }))
-  elseif building then
+  elseif not hasBase and (builds.fedora or builds.aculos) then
     table.insert(rows, ui.label({ text = tr("building"), color = "on_surface_variant" }))
   elseif not hasBase then
     table.insert(rows, ui.label({ text = tr("no_base"), color = "on_surface_variant" }))
@@ -305,6 +378,13 @@ render = function()
     table.insert(status, ui.label({ text = busy, color = "primary", fontSize = 12 }))
   elseif failure then
     table.insert(status, ui.label({ text = failure, color = "error", fontSize = 12, maxLines = 3 }))
+  elseif hasBase then
+    for _, k in ipairs(KINDS) do   -- a base being prepared while there are VMs already
+      if builds[k] then
+        table.insert(status, ui.label({ text = tr("preparing", { base = KIND_LABEL[k] }), color = "primary",
+          fontSize = 12 }))
+      end
+    end
   end
   panel.render(ui.column({ flexGrow = 1, gap = 12, align = "stretch" }, {
     ui.row({ align = "center", gap = 10 }, {
@@ -355,8 +435,8 @@ function onKey(chord, pressed)
     if confirming then
       onDelete()
     elseif not hasBase then
-      if not building then
-        onBase()
+      if not builds.fedora then
+        prepare("fedora")
       end
     elseif selected() then
       onShow()

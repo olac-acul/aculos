@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Fedora VMs
-Comment=Disposable Fedora virtual machines: new, duplicate, delete in a second
+Name=Disposable VMs
+Comment=Disposable Fedora and aculOs virtual machines: new, duplicate, delete in a second
 Exec=aculos-vm panel
 Icon=computer
 Categories=System;Emulator;
-Keywords=vm;virtual;machine;fedora;disposable;test;
+Keywords=vm;virtual;machine;fedora;aculos;disposable;test;

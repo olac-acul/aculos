@@ -5,7 +5,7 @@
 
 id = "aculos/menu"
 name = "aculOs menu"
-version = "2.3.0"
+version = "2.4.0"
 # 22 for the relative require of shared.luau, 33 for capture_keys with revealKey (arrow keys in the panel); held
 # keys repeat through our own timer (panel.luau), the host repeats need 57
 plugin_api = 33
