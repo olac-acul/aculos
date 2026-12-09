@@ -114,7 +114,7 @@ def commit():
 def images():
     tag = commit()
     return {"box": f"localhost/agent-box:{tag}", "ui": f"localhost/agent-box-ui:{tag}",
-            "agents": f"localhost/aculos-agents:{tag}"}
+            "popups": f"localhost/aculos-agent-ui:{tag}", "agents": f"localhost/aculos-agents:{tag}"}
 
 
 def image_exists(name):
@@ -145,6 +145,9 @@ def build(fresh=False):
          ["podman", "build", *extra, "--target", "agent", "-t", names["box"], UPSTREAM]),
         ("the popup interface", names["ui"],
          ["podman", "build", *extra, "--target", "ui", "-t", names["ui"], UPSTREAM]),
+        ("the fix to the popups", names["popups"],
+         ["podman", "build", *(["--no-cache"] if fresh else []), "--build-arg", f"BASE={names['ui']}",
+          "-t", names["popups"], "-f", os.path.join(SHARE, "Containerfile.ui"), SHARE]),
         ("Codex and Claude Code", names["agents"],
          ["podman", "build", *(["--no-cache"] if fresh else []), "--build-arg", f"BASE={names['box']}",
           "-t", names["agents"], "-f", os.path.join(SHARE, "Containerfile"), SHARE]),
@@ -328,7 +331,7 @@ def override(conf, agent_env, names):
     # the popup interface without its statistics window: there is no tray to hide it in, so it would sit as a
     # window over the agent's terminal for as long as the box runs. The approval popups still appear.
     ui_start = "exec bash -c \"$$(sed 's/^exec opensnitch-ui .*/& --background/' /usr/local/bin/ui-entrypoint.sh)\""
-    lines = ["services:", "  ui:", f"    image: {quote(names['ui'])}",
+    lines = ["services:", "  ui:", f"    image: {quote(names['popups'])}",
              f"    entrypoint: [\"/bin/bash\", \"-c\", {quote(ui_start)}]", "  agent:",
              f"    image: {quote(names['agents'])}",
              f"    entrypoint: [\"/bin/sh\", \"-c\", {quote(start)}, \"entrypoint\"]", "    environment:"]

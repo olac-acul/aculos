@@ -1,0 +1,14 @@
+# agent-box's popup interface with a fix to OpenSnitch's popup (built by aculos-agent on top of upstream's image).
+#
+# The popup places itself on the screen under the mouse pointer: virtualSiblingAt(QCursor.pos()). On Wayland a
+# client does not know where the pointer is, so the position Qt gives can fall outside every screen (seen on
+# 9/12/2026 with a laptop under an external screen): virtualSiblingAt returns None, showEvent raises, PyQt6 aborts
+# and the interface dies. The daemon then has nobody to ask, and denies every connection no rule allows. The fix
+# falls back to the popup's own screen. Applied only while the line is there, so a fixed OpenSnitch builds as it is.
+ARG BASE
+FROM ${BASE}
+RUN f=/usr/lib/python3/dist-packages/opensnitch/dialogs/prompt/__init__.py \
+ && old='self.screen().virtualSiblingAt(QtGui.QCursor.pos()).availableGeometry()' \
+ && new='(self.screen().virtualSiblingAt(QtGui.QCursor.pos()) or self.screen()).availableGeometry()' \
+ && if grep -qF "$old" "$f"; then sed -i "s/$(printf '%s' "$old" | sed 's/[][\.*^$/]/\\&/g')/$new/" "$f" \
+      && grep -qF "$new" "$f" && python3 -m py_compile "$f"; fi
