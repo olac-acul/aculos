@@ -27,7 +27,7 @@ Settings (all optional) in ~/.config/aculos/agents.toml:
 
   [[allow]]                # connections that need no popup: one program, to these names, on one port
   program = "pi"           # pi (that is node), claude, codex, or the path of a program in the box
-  hosts = ["api.example.org"]
+  hosts = ["api.example.org", "*.example.com"]   # *.example.com: example.com and every name under it
   port = 443               # the default
 
   [[mount]]                # files of your home the box may read: they appear under /run/host/
@@ -265,9 +265,14 @@ def allow_rules(conf, folder):
         if not path or not hosts:
             die(f"{CONFIG}: an [[allow]] entry needs program (pi, claude, codex or a path) and hosts")
         for host in hosts:
-            if not re.fullmatch(r"[A-Za-z0-9.-]+", host):
-                die(f"{CONFIG}: {host!r} is not a host name")
-            name = f"{RULE_PREFIX}{re.sub(r'[^a-z0-9]+', '-', program.lower()).strip('-')}-{host}-{port}"
+            # "*.example.com" is example.com and every name under it
+            domain = host[2:] if host.startswith("*.") else None
+            if not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*", domain or host):
+                die(f"{CONFIG}: {host!r} is not a host name (or *.domain)")
+            dest = (dict(type="regexp", data="^(.+\\.)?" + re.escape(domain) + "$") if domain
+                    else dict(type="simple", data=host))
+            label = "any." + domain if domain else host
+            name = f"{RULE_PREFIX}{re.sub(r'[^a-z0-9]+', '-', program.lower()).strip('-')}-{label}-{port}"
             part = {"sensitive": False, "list": None}
             rule = {
                 "created": "2026-11-25T00:00:00Z", "updated": "2026-11-25T00:00:00Z", "name": name,
@@ -275,7 +280,7 @@ def allow_rules(conf, folder):
                 "action": "allow", "duration": "always", "enabled": True, "precedence": True, "nolog": False,
                 "operator": {"type": "list", "operand": "list", "data": "", "sensitive": False, "list": [
                     dict(part, type="regexp", operand="process.path", data=path),
-                    dict(part, type="simple", operand="dest.host", data=host),
+                    dict(part, operand="dest.host", **dest),
                     dict(part, type="simple", operand="dest.port", data=str(port)),
                 ]},
             }

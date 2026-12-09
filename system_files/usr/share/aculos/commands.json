@@ -70,6 +70,7 @@
         { "title": "Claude Code in the agent box", "command": "aculos agent pick claude" },
         { "title": "Codex in the agent box", "command": "aculos agent pick codex" },
         { "title": "Agent box connections", "command": "aculos agent stats", "action": "spawn" },
+        { "title": "Update the agents (Codex, Claude Code, pi, OpenSnitch)", "command": "aculos agent build --fresh", "action": "hold" },
         { "title": "Disposable VMs (Fedora, aculOs)", "command": "aculos/menu:vms", "action": "panel" },
         { "title": "New aculOs VM, with your dotfiles and theme", "command": "aculos vm new --from aculos", "action": "spawn" },
         { "title": "Test VMs", "command": "virsh -c qemu:///system list --all", "action": "hold" },
