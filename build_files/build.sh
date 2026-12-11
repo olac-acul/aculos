@@ -54,6 +54,11 @@ dnf5 -y install \
     flatpak distrobox podman podman-compose \
     firefox chromium
 
+# Tor client, for ssh through an onion service (a backup way in when the VPN is down). It runs as the user only
+# while needed (a user unit in the private dotfiles), never as the system tor.service, which stays disabled (its
+# /var/lib/tor would not be created on image updates)
+dnf5 -y install tor
+
 # Phase 5: external displays. kanshi reapplies the layout saved for each combination of displays (the profiles are
 # written by aculos-display), wl-mirror mirrors one display onto another, wlr-randr is for diagnostics.
 dnf5 -y install kanshi wl-mirror wlr-randr
