@@ -16,9 +16,9 @@ on:
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
   # Second registry, in case GHCR or the GitHub account goes away: the same image (same digest) and a copy of the
-  # base. Skipped until the QUAY_USERNAME secret (a Quay robot account) is set.
+  # base. Skipped until the QUAY_USERNAME and QUAY_TOKEN secrets (a Quay robot account) are set in the "firma"
+  # environment.
   QUAY_REGISTRY: "quay.io/olac-acul"
-  QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
@@ -174,8 +174,23 @@ jobs:
           # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
           cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
 
+      # The secrets come from the "firma" environment, which only this job (on main) can read: checked here, in a
+      # step, because the workflow-level env does not see environment secrets
+      - name: Quay configured?
+        id: quay
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+        run: |
+          if [ -n "${QUAY_USERNAME}" ] && [ -n "${QUAY_TOKEN}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Quay secrets not set: skipping the second registry"
+          fi
+
       - name: Login to Quay
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && env.QUAY_USERNAME != ''
+        if: steps.quay.outputs.enabled == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: quay.io
@@ -183,7 +198,7 @@ jobs:
           password: ${{ secrets.QUAY_TOKEN }}
 
       - name: Copy to Quay and sign there
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && env.QUAY_USERNAME != ''
+        if: steps.quay.outputs.enabled == 'true'
         env:
           ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
           COSIGN_EXPERIMENTAL: false

@@ -63,6 +63,7 @@ ACTIVE = os.path.join(STATE, "aculos", "theme")
 NOCTALIA_WALLPAPER = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "aculos", "wallpaper")
 NIRI_THEME = os.path.join(CONFIG, "niri", "cfg", "theme.kdl")
 KITTY_CONF = os.path.join(CONFIG, "kitty", "kitty.conf")
+KITTY_ACULOS = "include /usr/share/aculos/kitty/aculos.conf"
 KITTY_THEME = os.path.join(CONFIG, "kitty", "theme.conf")
 DROPDOWN_THEME = os.path.join(CONFIG, "kitty", "dropdown-theme.conf")
 STARSHIP = os.path.join(CONFIG, "starship.toml")
@@ -161,9 +162,11 @@ def apply_kitty(settings):
         for key, value in settings.items():
             f.write(f"{key} {value}\n")
     lines = open(KITTY_CONF).read().splitlines() if os.path.exists(KITTY_CONF) else []
-    if "include theme.conf" not in lines:
+    # theme.conf, and aculOs' own settings (Ctrl+click on links)
+    missing = [line for line in ("include theme.conf", KITTY_ACULOS) if line not in lines]
+    if missing:
         with open(KITTY_CONF, "a") as f:
-            f.write("include theme.conf\n")
+            f.write("".join(line + "\n" for line in missing))
     subprocess.run(["pkill", "-USR1", "-x", "kitty"], capture_output=True)
 
 
