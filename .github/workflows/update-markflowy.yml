@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: '35 9 * * *'  # 9:35am UTC, before the daily build
   workflow_dispatch:
+    inputs:
+      min_age_days:
+        description: "Minimum age of the release, in days (0: take it now)"
+        default: "3"
 
 permissions:
   contents: write
@@ -26,9 +30,13 @@ jobs:
       - name: Look for a new release
         env:
           GH_TOKEN: ${{ github.token }}
-          MIN_AGE_DAYS: 3
+          MIN_AGE_DAYS: ${{ inputs.min_age_days || '3' }}
         run: |
           set -euo pipefail
+          if ! [[ "${MIN_AGE_DAYS}" =~ ^[0-9]+$ ]]; then
+            echo "::error::min_age_days must be a number"
+            exit 1
+          fi
           release="$(gh api repos/drl990114/MarkFlowy/releases/latest)"
           tag="$(jq -r .tag_name <<<"${release}")"
           version="${tag#v}"
