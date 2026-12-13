@@ -20,7 +20,8 @@ It is a personal project: choices follow one person's use and may change at any 
   panel (Mod+?), in the launcher (Mod+Space) and by `aculos commands`; `aculos theme` switches
   between three desktop themes (squared, rounded, blue-dos) across Noctalia, niri, kitty, GTK apps and Firefox
 - Safe daily updates: not on a metered network or a low battery; the notification lists what changes, and if the
-  graphical login does not come up after an update the previous image comes back by itself
+  graphical login does not come up after an update the previous image comes back by itself; the same signed image
+  is on two registries, GHCR and Quay, and `aculos update source` switches between them
 - `aculos doctor`: a health check (image and updates, local changes to /etc, failed services, journal errors, disks,
   battery); `aculos report` writes it to a file and sends it to one of your devices; `aculos firmware` for BIOS and
   device firmware through LVFS
@@ -49,10 +50,12 @@ From any bootc or Fedora Atomic system:
 sudo bootc switch ghcr.io/olac-acul/aculos:latest
 ```
 
-Images are built daily by GitHub Actions and signed with cosign:
+Images are built daily by GitHub Actions and signed with cosign; each one is also copied, with the same digest and
+signed there too, to `quay.io/olac-acul/aculos`:
 
 ```bash
 cosign verify --key cosign.pub ghcr.io/olac-acul/aculos:latest
+cosign verify --key cosign.pub quay.io/olac-acul/aculos:latest
 ```
 
 ## Credits

@@ -9,9 +9,16 @@
 #        aculos update changes    the packages that change with the update waiting for a reboot
 #        aculos update retry      forget the images the boot check rejected, then update (see
 #                                 /usr/libexec/aculos/boot-check); "retry --reboot" works too
+#        aculos update source     where the image comes from, and whether each registry answers with the same image
+#        aculos update source ghcr|quay
+#                                 take updates from GitHub's registry (the usual one) or from Quay (the second one,
+#                                 for when GitHub does not work): the same signed image, the policy checks the
+#                                 signature on both. Active at the next reboot ("--reboot" restarts at once)
 set -euo pipefail
 
 BOOT_CHECK=/var/lib/aculos/boot-check
+# The registries the build pushes to, signed on both (see the "Build container image" workflow and policy.json)
+declare -A SOURCES=([ghcr]=ghcr.io/olac-acul/aculos [quay]=quay.io/olac-acul/aculos)
 
 status() {
     rpm-ostree status --json | python3 -I -c '
@@ -52,8 +59,85 @@ print(next(x["checksum"] for x in d if x["booted"]), staged)
 }
 
 usage() {
-    echo "Usage: aculos update [--reboot] | status | changes | retry [--reboot]" >&2
+    echo "Usage: aculos update [--reboot] | status | changes | retry [--reboot] | source [ghcr|quay] [--reboot]" >&2
     exit 2
+}
+
+image_ref() {   # the image of the staged deployment if there is one, else the running one: "repository:tag"
+    rpm-ostree status --json | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["deployments"]
+x = next((x for x in d if x.get("staged")), None) or next(x for x in d if x["booted"])
+ref = x.get("container-image-reference", "")
+print(ref.split(":", 1)[-1].removeprefix("docker://") if ":docker://" in ref else ref)
+'
+}
+
+source_name() {   # source_name REPOSITORY: ghcr, quay or nothing
+    local name
+    for name in "${!SOURCES[@]}"; do
+        [ "${SOURCES[$name]}" = "$1" ] && echo "$name" && return
+    done
+    return 0
+}
+
+image_digest() {   # image_digest IMAGE: its digest, or nothing if the registry does not answer within 30 seconds
+    timeout 30 skopeo inspect --no-tags --format '{{.Digest}}' "docker://$1" 2>/dev/null || true
+}
+
+source_status() {
+    local ref repo tag current name digest
+    ref=$(image_ref)
+    repo=${ref%:*}
+    tag=${ref##*:}
+    current=$(source_name "$repo")
+    if [ -z "$current" ]; then
+        echo "Source: $ref (not one of the aculOs registries)"
+        tag=latest
+    else
+        echo "Source: $current ($ref)"
+    fi
+    echo
+    declare -A digests=()
+    for name in ghcr quay; do
+        digest=$(image_digest "${SOURCES[$name]}:$tag")
+        digests[$name]=$digest
+        if [ -n "$digest" ]; then
+            printf '  %-5s %-34s answers, image %s\n' "$name" "${SOURCES[$name]}:$tag" "${digest:7:12}"
+        else
+            printf '  %-5s %-34s does not answer\n' "$name" "${SOURCES[$name]}:$tag"
+        fi
+    done
+    echo
+    if [ -n "${digests[ghcr]}" ] && [ "${digests[ghcr]}" = "${digests[quay]}" ]; then
+        echo "Same image on both."
+    elif [ -n "${digests[ghcr]}" ] && [ -n "${digests[quay]}" ]; then
+        echo "Different images: one registry has a newer build (Quay gets it at the end of each build)."
+    fi
+    echo "To change: aculos update source ghcr|quay"
+}
+
+switch_source() {   # switch_source ghcr|quay [--reboot]
+    local name=$1 ref tag target
+    [ -n "${SOURCES[$name]:-}" ] || usage
+    ref=$(image_ref)
+    if [ "$(source_name "${ref%:*}")" = "$name" ]; then
+        echo "Updates already come from $name ($ref)."
+        return
+    fi
+    tag=${ref##*:}
+    [ -n "$(source_name "${ref%:*}")" ] || tag=latest
+    target=${SOURCES[$name]}:$tag
+    echo "Updates will come from $name: $target"
+    # The signature is checked against the policy (/etc/containers/policy.json): only images signed by aculOs
+    if [ "${2:-}" = --reboot ]; then
+        echo "The system restarts as soon as the image is ready: save your work first."
+        sudo bootc switch --enforce-container-sigpolicy --apply "$target"
+    else
+        sudo bootc switch --enforce-container-sigpolicy "$target"
+        echo
+        status
+    fi
 }
 
 upgrade() {   # upgrade [--reboot]
@@ -82,6 +166,14 @@ for arg in "$@"; do
     if [ "$arg" = --reboot ]; then reboot=--reboot; else args+=("$arg"); fi
 done
 set -- "${args[@]}"
+if [ "${1:-}" = source ]; then
+    case $# in
+        1) [ -z "$reboot" ] || usage; source_status ;;
+        2) switch_source "$2" $reboot ;;
+        *) usage ;;
+    esac
+    exit
+fi
 [ $# -le 1 ] || usage
 case "${1:-}" in
     status) [ -z "$reboot" ] || usage; status ;;
