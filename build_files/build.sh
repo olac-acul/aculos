@@ -112,8 +112,8 @@ dnf5 -y install --enablerepo=librewolf librewolf
 ### MarkFlowy: RPM from the GitHub releases, version and sha256 pinned (there is no repo).
 # The two lines are updated by the "Update MarkFlowy" workflow (.github/workflows/update-markflowy.yml) once a new
 # release is three days old; by hand: the values of the new release (the sha256 is the "digest" field of the asset).
-MARKFLOWY_VERSION=1.4.0
-MARKFLOWY_SHA256=0f00d5cee1603a3da4372d777b66447f500abb20ab37c70875f1dfbaf8b1f50c
+MARKFLOWY_VERSION=1.5.0
+MARKFLOWY_SHA256=2d856e8aee37099e637694ce71ff294b16e4cc7d843f0e46fbbc6906b1bc006e
 curl -fsSL -o /tmp/markflowy.rpm \
     "https://github.com/drl990114/MarkFlowy/releases/download/v${MARKFLOWY_VERSION}/MarkFlowy-${MARKFLOWY_VERSION}-1.x86_64.rpm"
 echo "${MARKFLOWY_SHA256}  /tmp/markflowy.rpm" | sha256sum -c -
