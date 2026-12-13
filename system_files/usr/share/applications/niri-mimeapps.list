@@ -2,3 +2,6 @@
 # Without this, folders open in the first application that claims them (a code editor) instead of the file manager.
 [Default Applications]
 inode/directory=org.gnome.Nautilus.desktop
+# Markdown in MarkFlowy (its menu entry is changed in build.sh to claim these types)
+text/markdown=MarkFlowy.desktop
+text/x-markdown=MarkFlowy.desktop

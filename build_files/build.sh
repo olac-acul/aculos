@@ -110,7 +110,8 @@ dnf5 config-manager setopt librewolf.enabled=0
 dnf5 -y install --enablerepo=librewolf librewolf
 
 ### MarkFlowy: RPM from the GitHub releases, version and sha256 pinned (there is no repo).
-# To update: change the two lines to the values of the new release (the sha256 is the "digest" field of the asset).
+# The two lines are updated by the "Update MarkFlowy" workflow (.github/workflows/update-markflowy.yml) once a new
+# release is three days old; by hand: the values of the new release (the sha256 is the "digest" field of the asset).
 MARKFLOWY_VERSION=1.4.0
 MARKFLOWY_SHA256=0f00d5cee1603a3da4372d777b66447f500abb20ab37c70875f1dfbaf8b1f50c
 curl -fsSL -o /tmp/markflowy.rpm \
@@ -118,6 +119,11 @@ curl -fsSL -o /tmp/markflowy.rpm \
 echo "${MARKFLOWY_SHA256}  /tmp/markflowy.rpm" | sha256sum -c -
 dnf5 -y install /tmp/markflowy.rpm
 rm -f /tmp/markflowy.rpm
+# Its menu entry claims only text/plain: "Open with" would not offer it for Markdown files, nor could it be their
+# default (niri-mimeapps.list makes it so)
+sed -i 's|^MimeType=.*|MimeType=text/markdown;text/x-markdown;text/plain;|' /usr/share/applications/MarkFlowy.desktop
+grep -q '^MimeType=text/markdown;' /usr/share/applications/MarkFlowy.desktop
+update-desktop-database /usr/share/applications   # mimeinfo.cache, written when the RPM was installed
 
 ### Bitwarden desktop, open source build ("oss-" assets, GPL-3.0; the Flathub one is the commercial "bit-" build):
 # password manager and SSH agent (keys from the vault). RPM from the GitHub releases, version and sha256 pinned.

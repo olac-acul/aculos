@@ -1,0 +1,67 @@
+---
+name: Update MarkFlowy
+# MarkFlowy has no package repository: build.sh downloads the RPM of a pinned release and checks its sha256. Every
+# day, before the image build (10:05 UTC), this looks at the latest release and, once it is at least three days old
+# (a broken or tampered release is usually withdrawn by then), writes its version and sha256 (the "digest" GitHub
+# publishes for the asset) into build.sh and commits. The next build puts it in the image; aculos update brings it.
+on:
+  schedule:
+    - cron: '35 9 * * *'  # 9:35am UTC, before the daily build
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-markflowy
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Look for a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIN_AGE_DAYS: 3
+        run: |
+          set -euo pipefail
+          release="$(gh api repos/drl990114/MarkFlowy/releases/latest)"
+          tag="$(jq -r .tag_name <<<"${release}")"
+          version="${tag#v}"
+          published="$(jq -r .published_at <<<"${release}")"
+          current="$(sed -n 's/^MARKFLOWY_VERSION=//p' build_files/build.sh)"
+          echo "Pinned ${current}, latest ${version} (published ${published})"
+          if [ "${version}" = "${current}" ]; then
+            exit 0
+          fi
+          if ! [[ "${version}" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Unexpected tag ${tag}"
+            exit 1
+          fi
+          age_days=$(( ( $(date +%s) - $(date -d "${published}" +%s) ) / 86400 ))
+          if [ "${age_days}" -lt "${MIN_AGE_DAYS}" ]; then
+            echo "Release ${version} is ${age_days} days old: waiting until it is ${MIN_AGE_DAYS}"
+            exit 0
+          fi
+          asset="MarkFlowy-${version}-1.x86_64.rpm"
+          digest="$(jq -r --arg name "${asset}" '.assets[] | select(.name == $name) | .digest' <<<"${release}")"
+          sha256="${digest#sha256:}"
+          if ! [[ "${digest}" == sha256:* && "${sha256}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::No sha256 digest for ${asset} in release ${tag}"
+            exit 1
+          fi
+          # The published digest must match the file itself
+          curl -fsSL -o /tmp/markflowy.rpm \
+            "https://github.com/drl990114/MarkFlowy/releases/download/${tag}/${asset}"
+          echo "${sha256}  /tmp/markflowy.rpm" | sha256sum -c -
+          sed -i -e "s/^MARKFLOWY_VERSION=.*/MARKFLOWY_VERSION=${version}/" \
+                 -e "s/^MARKFLOWY_SHA256=.*/MARKFLOWY_SHA256=${sha256}/" build_files/build.sh
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "MarkFlowy ${current} -> ${version}"
+          git push
