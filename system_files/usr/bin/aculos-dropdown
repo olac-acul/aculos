@@ -24,8 +24,12 @@ ACULOS_DROPDOWN=1, and aculOs' zsh configuration then runs micro (and $EDITOR) w
 It slides down from the top of the screen when shown and back up when hidden (niri animates the moves of floating
 windows; niri keeps at least 75 px of a window on screen, so the last strip goes at once).
 Hiding goes through nirius (niriusd.service): the window waits on the bottom workspace, floating, with its session.
-Size and place come from niri's window rule for app-id "aculos-dropdown".
+Size and place come from niri's window rule for app-id "aculos-dropdown" (43% x 72% of the screen). Each time it is
+shown it is fitted to the screen it lands on: back to that size if it is larger (opened on a larger monitor, then
+shown on the laptop's panel), centred if any part of it is off screen. One press at a time: a press that comes while
+the window is still moving is ignored, so the slide distances never get mixed up.
 """
+import fcntl
 import json
 import os
 import shutil
@@ -49,6 +53,9 @@ NOTE_PLUGIN = "/usr/share/aculos/micro/aculosnote"
 NOTE_PLUGIN_LINK = os.path.join(CONFIG, "micro", "plug", "aculosnote")
 MICRO_SCHEME = os.path.join(CONFIG, "micro", "colorschemes", "aculos-dropdown.micro")
 SLIDE_TIME = 0.22   # seconds of the slide up before the window goes to the scratchpad
+LOCK = os.path.join(CACHE, "dropdown.lock")   # one press at a time
+WIDTH, HEIGHT = 0.43, 0.72   # of the screen, as in niri's window rule (default-column-width, default-window-height)
+SIZE_SLACK = 16   # pixels over that size still accepted (borders, the working area being a little smaller)
 
 
 def run(*args):
@@ -211,9 +218,34 @@ def show(w):
         with open(SLIDE) as f:
             distance = float(f.read())
         os.remove(SLIDE)
+        move_y(w["id"], distance)
     except (OSError, ValueError):
+        pass
+    fit()
+
+
+def fit():
+    """Fit the window to the screen it is on: the rule's size if it is larger, centred if any part is off screen."""
+    w = window()
+    output = niri_json("focused-output")
+    try:
+        width, height = output["logical"]["width"], output["logical"]["height"]
+        tile_w, tile_h = w["layout"]["tile_size"]
+        x, y = w["layout"]["tile_pos_in_workspace_view"]
+    except (KeyError, TypeError, ValueError):
         return
-    move_y(w["id"], distance)
+    wid = str(w["id"])
+    if tile_w > width * WIDTH + SIZE_SLACK or tile_h > height * HEIGHT + SIZE_SLACK:
+        run("niri", "msg", "action", "set-window-width", "--id", wid, f"{WIDTH * 100:.0f}%")
+        run("niri", "msg", "action", "set-window-height", "--id", wid, f"{HEIGHT * 100:.0f}%")
+        for _ in range(20):   # up to 1 s for kitty to take the new size: niri centres it with the size it has
+            time.sleep(0.05)
+            size = (window() or {}).get("layout", {}).get("tile_size")
+            if size and size[1] <= height * HEIGHT + SIZE_SLACK:
+                break
+        run("niri", "msg", "action", "center-window", "--id", wid)
+    elif x < 0 or y < 0 or x + tile_w > width or y + tile_h > height:
+        run("niri", "msg", "action", "center-window", "--id", wid)
 
 
 def toggle():
@@ -232,6 +264,7 @@ def toggle():
         hide(w)
     elif w.get("workspace_id") == current:   # shown behind another window: just the focus
         run("nirius", "scratchpad-show", "--app-id", MATCH)
+        fit()
     else:
         show(w)
 
@@ -245,7 +278,13 @@ def main():
     elif args == ["--note"]:
         note()
     elif not args:
-        toggle()
+        os.makedirs(CACHE, exist_ok=True)
+        with open(LOCK, "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:   # another press is still at work: this one is ignored
+                return
+            toggle()
     else:
         print("Usage: aculos dropdown [--colors | --note]", file=sys.stderr)
         sys.exit(2)
