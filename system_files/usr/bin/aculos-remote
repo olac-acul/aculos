@@ -1,15 +1,54 @@
 #!/bin/bash
 # aculos-remote: opens a session on the server set in ~/.config/aculos/remote.conf, for example from a launcher
-# entry that starts the terminal. The file is a shell snippet with two variables:
+# entry that starts the terminal. The file is a shell snippet with these variables:
 #   HOST=ssh-name-or-alias
 #   COMMAND="command to run there"   (optional, for example a persistent tmux session)
+#   RESUME="command to run there"    (optional: run instead of COMMAND when reconnecting, see below)
 # Usage: aculos-remote [arguments appended to the command]
+#
+# A connection that drops (the laptop slept longer than the server waits for it, another network) is opened again
+# by itself, once the server answers. The terminal keeps an id of its own across reconnections, sent to the server as
+# LC_ACULOS_REMOTE_ID (sshd accepts LC_* by default): RESUME can use it to show again what this terminal showed.
+# A first connection that fails at once (wrong host, refused key) ends as before. Ctrl+C stops the retries.
 set -euo pipefail
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/aculos/remote.conf"
 [ -r "$conf" ] || { echo "aculos-remote: missing $conf (HOST=..., COMMAND=...)" >&2; exit 1; }
-HOST=""; COMMAND=""
+HOST=""; COMMAND=""; RESUME=""
 # shellcheck source=/dev/null
 . "$conf"
 [ -n "$HOST" ] || { echo "aculos-remote: HOST is not set in $conf" >&2; exit 1; }
-# shellcheck disable=SC2086
-exec ssh -t "$HOST" ${COMMAND} "$@"
+
+LC_ACULOS_REMOTE_ID=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
+export LC_ACULOS_REMOTE_ID
+# a dead connection is noticed within about 45 s of waking up (or at once, if the server already dropped it)
+opts=(-t -o SendEnv=LC_ACULOS_REMOTE_ID -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=10)
+UP=20      # a connection that lasted this long (seconds) was up: if it ends with an ssh error, it dropped
+MAX_WAIT=30
+
+reset_terminal() {
+  # what the remote program (tmux) left on: alternate screen, mouse reporting, bracketed paste, keyboard modes
+  printf '\e[?1049l\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?2004l\e[?1004l\e[>4;0m\e[<u\e[?25h\e[0m'
+}
+
+command=$COMMAND
+reconnecting=0
+wait=2
+while :; do
+  start=$SECONDS
+  rc=0
+  # shellcheck disable=SC2086
+  ssh "${opts[@]}" "$HOST" ${command} "$@" || rc=$?
+  [ "$rc" -eq 255 ] || exit "$rc"  # the remote command ended by itself (detached, quit): close as always
+  if [ "$((SECONDS - start))" -ge "$UP" ]; then
+    reset_terminal
+    printf '\n\e[33mConnection to %s lost. Reconnecting… (Ctrl+C to close)\e[0m\n' "$HOST"
+    reconnecting=1; wait=2
+  elif [ "$reconnecting" = 0 ]; then
+    exit "$rc"
+  else
+    printf '\e[2mStill unreachable, trying again in %ss…\e[0m\n' "$wait"
+  fi
+  sleep "$wait"
+  wait=$((wait * 2 > MAX_WAIT ? MAX_WAIT : wait * 2))
+  command=${RESUME:-$COMMAND}
+done
