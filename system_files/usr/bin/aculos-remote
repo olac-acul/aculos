@@ -20,8 +20,9 @@ HOST=""; COMMAND=""; RESUME=""
 
 LC_ACULOS_REMOTE_ID=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
 export LC_ACULOS_REMOTE_ID
-# a dead connection is noticed within about 45 s of waking up (or at once, if the server already dropped it)
-opts=(-t -o SendEnv=LC_ACULOS_REMOTE_ID -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=10)
+# a dead connection is noticed within about 5 s of waking up if the server already dropped it (the keepalive timer
+# stops during suspend), 15 s at most if the server does not answer at all (another network)
+opts=(-t -o SendEnv=LC_ACULOS_REMOTE_ID -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ConnectTimeout=10)
 UP=20      # a connection that lasted this long (seconds) was up: if it ends with an ssh error, it dropped
 MAX_WAIT=30
 
